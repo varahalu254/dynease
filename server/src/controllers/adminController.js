@@ -1216,10 +1216,34 @@ exports.deleteAd = async (req, res, next) => {
 //  ADVERTISEMENT INQUIRIES
 // ──────────────────────────────────────────
 
+function formatAdInquiry(row) {
+  const details = row.details || {};
+  const inquiryId = details.id || details._id || row.id;
+  return {
+    ...details,
+    id: inquiryId,
+    _id: inquiryId,
+    auditId: row.id
+  };
+}
+
+async function findAdInquiryLog(id) {
+  if (!id || id === 'undefined' || id === 'null') return null;
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  const idMatch = isUuid
+    ? or(eq(audit_log.id, id), eq(sql`${audit_log.details}->>'id'`, id))
+    : eq(sql`${audit_log.details}->>'id'`, id);
+
+  const [row] = await db.select().from(audit_log)
+    .where(and(eq(audit_log.action, 'AD_INQUIRY'), idMatch))
+    .limit(1);
+  return row || null;
+}
+
 exports.getAdInquiries = async (req, res, next) => {
   try {
     const inquiries = await db.select().from(audit_log).where(eq(audit_log.action, 'AD_INQUIRY')).orderBy(desc(audit_log.createdat));
-    res.status(200).json({ success: true, data: { inquiries: inquiries.map(i => ({ ...i.details, auditId: i.id })) } });
+    res.status(200).json({ success: true, data: { inquiries: inquiries.map(formatAdInquiry) } });
   } catch (error) {
     next(error);
   }
@@ -1266,11 +1290,49 @@ exports.createAdInquiry = async (req, res, next) => {
 };
 
 exports.updateAdInquiryStatus = async (req, res, next) => {
-  res.status(200).json({ success: true, message: 'Status updated successfully' });
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+    const allowedStatuses = ['NEW', 'CONTACTED', 'APPROVED', 'REJECTED'];
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid inquiry status' });
+    }
+
+    const row = await findAdInquiryLog(id);
+    if (!row) {
+      return res.status(404).json({ success: false, message: 'Inquiry not found' });
+    }
+
+    const updatedDetails = { ...(row.details || {}), status };
+    await db.update(audit_log)
+      .set({ details: updatedDetails })
+      .where(eq(audit_log.id, row.id));
+
+    res.status(200).json({
+      success: true,
+      message: 'Status updated successfully',
+      data: { inquiry: formatAdInquiry({ ...row, details: updatedDetails }) }
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 exports.deleteAdInquiry = async (req, res, next) => {
-  res.status(200).json({ success: true, message: 'Inquiry deleted successfully' });
+  try {
+    const { id } = req.params;
+    const row = await findAdInquiryLog(id);
+    if (!row) {
+      return res.status(404).json({ success: false, message: 'Inquiry not found' });
+    }
+
+    await db.delete(audit_log).where(eq(audit_log.id, row.id));
+
+    res.status(200).json({ success: true, message: 'Inquiry deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
 };
 
 // ──────────────────────────────────────────

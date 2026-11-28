@@ -58,6 +58,8 @@ export default function AdsManagement() {
     }
   };
 
+  const getInquiryId = (inq) => inq._id || inq.id || inq.auditId;
+
   const fetchInquiries = async () => {
     let serverInquiries = [];
     try {
@@ -81,10 +83,12 @@ export default function AdsManagement() {
     // Combine uniquely
     const combined = [...serverInquiries];
     localInquiries.forEach(localItem => {
-      const exists = combined.some(item => 
-        (item._id && localItem._id && item._id === localItem._id) ||
-        (item.mobileNumber === localItem.mobileNumber && item.businessName === localItem.businessName)
-      );
+      const localId = getInquiryId(localItem);
+      const exists = combined.some(item => {
+        const itemId = getInquiryId(item);
+        return (itemId && localId && itemId === localId) ||
+          (item.mobileNumber === localItem.mobileNumber && item.businessName === localItem.businessName);
+      });
       if (!exists) {
         combined.push(localItem);
       }
@@ -104,7 +108,7 @@ export default function AdsManagement() {
   // Inquiry Status Update
   const handleUpdateInquiryStatus = async (id, newStatus) => {
     // 1. Update in UI state
-    const updated = inquiries.map(inq => inq._id === id ? { ...inq, status: newStatus } : inq);
+    const updated = inquiries.map(inq => getInquiryId(inq) === id ? { ...inq, status: newStatus } : inq);
     setInquiries(updated);
 
     // 2. Update local storage
@@ -114,10 +118,14 @@ export default function AdsManagement() {
 
     // 3. Update server API
     try {
-      await authFetch(`${import.meta.env.VITE_API_URL}/admin/ad-inquiries/${id}`, {
+      const res = await authFetch(`${import.meta.env.VITE_API_URL}/admin/ad-inquiries/${id}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: newStatus })
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.message || 'Failed to update inquiry status');
+      }
     } catch (err) {
       console.warn('API update status error:', err);
     }
@@ -133,24 +141,30 @@ export default function AdsManagement() {
     });
     if (!ok) return;
 
-    // 1. Update in UI state
-    const filtered = inquiries.filter(inq => inq._id !== id);
+    // 1. Delete from server API first (ignore 404 for local-only items)
+    try {
+      const res = await authFetch(`${import.meta.env.VITE_API_URL}/admin/ad-inquiries/${id}`, {
+        method: 'DELETE'
+      });
+      if (!res.ok && res.status !== 404) {
+        const data = await res.json().catch(() => ({}));
+        toast.error(data.message || 'Failed to delete inquiry');
+        return;
+      }
+    } catch (err) {
+      console.warn('API delete inquiry error:', err);
+      toast.error('Failed to delete inquiry from server');
+      return;
+    }
+
+    // 2. Update in UI state & local storage
+    const filtered = inquiries.filter(inq => getInquiryId(inq) !== id);
     setInquiries(filtered);
     toast.success('Inquiry deleted');
 
-    // 2. Update local storage
     try {
       localStorage.setItem('dynease_ad_inquiries', JSON.stringify(filtered));
     } catch (e) {}
-
-    // 3. Update server API
-    try {
-      await authFetch(`${import.meta.env.VITE_API_URL}/admin/ad-inquiries/${id}`, {
-        method: 'DELETE'
-      });
-    } catch (err) {
-      console.warn('API delete inquiry error:', err);
-    }
   };
 
   // Convert Inquiry directly into a Menu Banner
@@ -443,7 +457,7 @@ export default function AdsManagement() {
 
                 return (
                   <div 
-                    key={inquiry._id} 
+                    key={getInquiryId(inquiry)} 
                     className={`bg-white rounded-2xl border shadow-sm p-5 flex flex-col justify-between transition-all hover:shadow-md ${
                       inquiry.status === 'NEW' 
                         ? 'border-amber-300 ring-1 ring-amber-200/50 bg-amber-50/10' 
@@ -470,7 +484,7 @@ export default function AdsManagement() {
                         {/* Status Badge Dropdown */}
                         <select
                           value={inquiry.status || 'NEW'}
-                          onChange={(e) => handleUpdateInquiryStatus(inquiry._id, e.target.value)}
+                          onChange={(e) => handleUpdateInquiryStatus(getInquiryId(inquiry), e.target.value)}
                           className={`text-xs font-bold px-2.5 py-1 rounded-full border cursor-pointer outline-none transition-colors ${
                             inquiry.status === 'NEW'
                               ? 'bg-amber-100 text-amber-900 border-amber-300'
@@ -570,7 +584,7 @@ export default function AdsManagement() {
 
                       {/* Delete */}
                       <button
-                        onClick={() => handleDeleteInquiry(inquiry._id)}
+                        onClick={() => handleDeleteInquiry(getInquiryId(inquiry))}
                         className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
                         title="Delete Inquiry"
                       >

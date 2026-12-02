@@ -254,22 +254,32 @@ export default function QRMenuLoader() {
   // 4. Collect Customer Details (Mandatory Mobile, Optional Name)
   if (step === 'collect_details' && tableData && restaurantData) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-green-50 to-amber-50 flex flex-col items-center justify-center p-4 sm:p-6">
-        <div className="bg-white rounded-3xl shadow-xl p-6 sm:p-8 max-w-md w-full border border-gray-100">
-          <div className="flex items-center justify-between mb-4 pb-3 border-b border-gray-100">
-            <div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-gray-900">{restaurantData.name}</h2>
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-green-700 bg-green-50 px-2.5 py-1 rounded-full mt-1 border border-green-200">
-                <CheckCircle2 size={13} /> Within 50m Verified {tableData.distanceMeters !== undefined && tableData.distanceMeters !== null ? `(${tableData.distanceMeters}m away)` : ''}
+      <div className="min-h-dvh bg-gradient-to-br from-green-50 to-amber-50 flex flex-col items-center justify-center p-4 sm:p-6">
+        <div className="bg-white rounded-3xl shadow-xl p-5 sm:p-8 max-w-md w-full border border-gray-100">
+          <div className="mb-5 pb-4 border-b border-gray-100 space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg sm:text-xl font-extrabold text-gray-900 leading-tight min-w-0 break-words">
+                {restaurantData.name}
+              </h2>
+              <span className="shrink-0 whitespace-nowrap bg-green-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-xs">
+                Table {tableData.tableNumber}
               </span>
             </div>
-            <div className="bg-green-600 text-white text-xs font-black px-3.5 py-2 rounded-xl shadow-xs">
-              Table {tableData.tableNumber}
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-green-700 bg-green-50 px-2.5 py-1 rounded-full border border-green-200">
+                <CheckCircle2 size={13} className="shrink-0" />
+                <span>
+                  Within 50m Verified
+                  {tableData.distanceMeters !== undefined && tableData.distanceMeters !== null
+                    ? ` (${tableData.distanceMeters}m away)`
+                    : ''}
+                </span>
+              </span>
             </div>
           </div>
 
-          <h3 className="text-base font-bold text-gray-800 mb-1">Start Table Session</h3>
-          <p className="text-gray-500 text-xs mb-5">
+          <h3 className="text-base sm:text-lg font-bold text-gray-800 mb-1">Start Table Session</h3>
+          <p className="text-gray-500 text-xs sm:text-sm leading-relaxed mb-5">
             Please enter your mobile number. We will associate your visit and orders with this number. No OTP required!
           </p>
 
@@ -279,17 +289,18 @@ export default function QRMenuLoader() {
                 Mobile Number <span className="text-red-500">*</span>
               </label>
               <div className="relative flex items-center">
-                <span className="absolute left-3.5 text-xs font-extrabold text-gray-500 bg-gray-100 px-2 py-1 rounded-md">
+                <span className="absolute left-3 text-xs font-extrabold text-gray-500 bg-gray-100 px-2 py-1 rounded-md select-none">
                   +91
                 </span>
                 <input
                   type="tel"
+                  inputMode="numeric"
                   required
                   maxLength={10}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                   placeholder="9876543210"
-                  className="w-full pl-16 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-green-500 focus:bg-white"
+                  className="w-full pl-14 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-green-500 focus:bg-white transition-colors"
                 />
               </div>
             </div>
@@ -299,13 +310,13 @@ export default function QRMenuLoader() {
                 Your Name <span className="text-gray-400 font-normal lowercase">(optional)</span>
               </label>
               <div className="relative flex items-center">
-                <User size={18} className="absolute left-3.5 text-gray-400" />
+                <User size={18} className="absolute left-3.5 text-gray-400 pointer-events-none" />
                 <input
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Rahul Sharma"
-                  className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-green-500 focus:bg-white"
+                  className="w-full pl-10 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-base sm:text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-green-500 focus:bg-white transition-colors"
                 />
               </div>
             </div>

@@ -81,7 +81,7 @@ exports.getTableByQR = async (req, res, next) => {
       return res.status(403).json({
         success: false,
         code: 'RESTAURANT_UNAVAILABLE',
-        message: 'This restaurant is currently unavailable.'
+        message: 'This restaurant has been paused.'
       });
     }
 
@@ -148,7 +148,7 @@ exports.verifyTableLocation = async (req, res, next) => {
       return res.status(403).json({
         success: false,
         code: 'RESTAURANT_UNAVAILABLE',
-        message: 'This restaurant is currently unavailable.'
+        message: 'This restaurant has been paused.'
       });
     }
 
@@ -277,7 +277,7 @@ exports.startTableSession = async (req, res, next) => {
     ).limit(1);
 
     if (!restaurant || restaurant.restaurant_status !== 'ACTIVE') {
-      return res.status(403).json({ success: false, code: 'RESTAURANT_UNAVAILABLE', message: 'Restaurant is currently unavailable.' });
+      return res.status(403).json({ success: false, code: 'RESTAURANT_UNAVAILABLE', message: 'This restaurant has been paused.' });
     }
 
     // Anti-collision: Ensure QR code matches the visited restaurant subdomain
@@ -528,7 +528,7 @@ exports.getRestaurantMenu = async (req, res, next) => {
       ).limit(1);
 
       if (!found || found.restaurant_status !== 'ACTIVE') {
-        return res.status(404).json({ success: false, message: 'Restaurant not found or inactive.' });
+        return res.status(403).json({ success: false, code: 'RESTAURANT_UNAVAILABLE', message: 'This restaurant has been paused.' });
       }
       restaurant = found;
     }

@@ -92,6 +92,11 @@ export default function QRMenuLoader() {
         return;
       }
 
+      if (data.code === 'RESTAURANT_UNAVAILABLE' || data.code === 'RESTAURANT_PAUSED') {
+        setStep('restaurant_paused');
+        return;
+      }
+
       if (data.code === 'RESTAURANT_MISMATCH') {
         setErrorMsg(data.message || 'This table QR code belongs to a different restaurant.');
         setStep('error');
@@ -256,24 +261,13 @@ export default function QRMenuLoader() {
     return (
       <div className="min-h-dvh bg-gradient-to-br from-green-50 to-amber-50 flex flex-col items-center justify-center p-4 sm:p-6">
         <div className="bg-white rounded-3xl shadow-xl p-5 sm:p-8 max-w-md w-full border border-gray-100">
-          <div className="mb-5 pb-4 border-b border-gray-100 space-y-2.5">
+          <div className="mb-5 pb-4 border-b border-gray-100">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg sm:text-xl font-extrabold text-gray-900 leading-tight min-w-0 break-words">
                 {restaurantData.name}
               </h2>
               <span className="shrink-0 whitespace-nowrap bg-green-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow-xs">
                 Table {tableData.tableNumber}
-              </span>
-            </div>
-            <div>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-green-700 bg-green-50 px-2.5 py-1 rounded-full border border-green-200">
-                <CheckCircle2 size={13} className="shrink-0" />
-                <span>
-                  Within 50m Verified
-                  {tableData.distanceMeters !== undefined && tableData.distanceMeters !== null
-                    ? ` (${tableData.distanceMeters}m away)`
-                    : ''}
-                </span>
               </span>
             </div>
           </div>
@@ -355,7 +349,18 @@ export default function QRMenuLoader() {
     );
   }
 
-  // 7. General Error State
+  // 7. Restaurant Paused / Inactive State
+  if (step === 'restaurant_paused') {
+    return (
+      <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
+        <div className="bg-white rounded-3xl shadow-xl p-8 max-w-xs w-full border border-gray-100">
+          <p className="text-sm font-medium text-gray-800">This restaurant has been paused.</p>
+        </div>
+      </div>
+    );
+  }
+
+  // 8. General Error State
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
       <div className="bg-white rounded-3xl shadow-xl p-8 max-w-xs w-full border border-red-100">

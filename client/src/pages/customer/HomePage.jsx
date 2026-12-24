@@ -362,17 +362,23 @@ export default function HomePage({ forcedSlug }) {
   }
 
   if (error) {
-    const isSubscriptionError = errorCode.startsWith('SUBSCRIPTION_');
+    const isPausedError = errorCode === 'RESTAURANT_UNAVAILABLE' || errorCode === 'RESTAURANT_PAUSED' || errorCode.startsWith('SUBSCRIPTION_');
+    if (isPausedError) {
+      return (
+        <div className="min-h-dvh bg-[var(--color-background)] flex flex-col items-center justify-center p-6 text-center">
+          <div className="bg-white rounded-[var(--radius-sm)] shadow-sm border border-[var(--color-border)] p-8 max-w-sm w-full">
+            <p className="text-[var(--color-text)] font-medium">This restaurant has been paused.</p>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="min-h-screen bg-[var(--color-background)] flex flex-col items-center justify-center p-6 text-center">
         <div className="bg-white rounded-[var(--radius-sm)] shadow-sm border border-[var(--color-border)] p-8 max-w-sm w-full">
-          <h2 className="text-xl font-serif text-[var(--color-text)] mb-3">
-            {isSubscriptionError ? 'Service Unavailable' : 'Notice'}
-          </h2>
+          <h2 className="text-xl font-serif text-[var(--color-text)] mb-3">Notice</h2>
           <p className="text-[var(--color-text-muted)] mb-6 font-light">{error}</p>
-          {!isSubscriptionError && (
-            <button onClick={() => window.location.reload()} className="bg-[var(--color-primary)] text-white px-6 py-2.5 rounded-[var(--radius-sm)] text-sm uppercase tracking-wider font-medium">Retry</button>
-          )}
+          <button onClick={() => window.location.reload()} className="bg-[var(--color-primary)] text-white px-6 py-2.5 rounded-[var(--radius-sm)] text-sm uppercase tracking-wider font-medium">Retry</button>
         </div>
       </div>
     );

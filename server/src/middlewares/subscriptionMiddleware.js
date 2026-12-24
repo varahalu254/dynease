@@ -55,7 +55,7 @@ exports.checkSubscription = async (req, res, next) => {
       return res.status(403).json({ 
         success: false, 
         code: 'SUBSCRIPTION_SUSPENDED',
-        message: 'This restaurant account is currently suspended or paused.'
+        message: 'This restaurant has been paused.'
       });
     }
 
@@ -63,7 +63,7 @@ exports.checkSubscription = async (req, res, next) => {
       return res.status(403).json({ 
         success: false, 
         code: 'SUBSCRIPTION_PENDING',
-        message: 'This restaurant account is currently inactive.'
+        message: 'This restaurant has been paused.'
       });
     }
 

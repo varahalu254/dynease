@@ -46,6 +46,20 @@ const inferCategoryType = (name, explicitType) => {
   return 'veg';
 };
 
+function isRestaurantAvailable(restaurant) {
+  if (!restaurant) return false;
+  const status = restaurant.restaurant_status || restaurant.status;
+  if (status !== 'ACTIVE') return false;
+  const endRaw = restaurant.subscription_end_date || restaurant.subscriptionEndDate;
+  const endDate = endRaw
+    ? new Date(endRaw)
+    : (restaurant.createdat || restaurant.createdAt
+        ? new Date(new Date(restaurant.createdat || restaurant.createdAt).getTime() + 30 * 24 * 60 * 60 * 1000)
+        : null);
+  if (endDate && endDate.getTime() <= Date.now()) return false;
+  return true;
+}
+
 /**
  * GET /api/public/qr/:qrToken
  * Resolves a QR token → restaurant + table info
@@ -77,7 +91,7 @@ exports.getTableByQR = async (req, res, next) => {
       )
     ).limit(1);
 
-    if (!restaurant || restaurant.restaurant_status !== 'ACTIVE') {
+    if (!isRestaurantAvailable(restaurant)) {
       return res.status(403).json({
         success: false,
         code: 'RESTAURANT_UNAVAILABLE',
@@ -144,7 +158,7 @@ exports.verifyTableLocation = async (req, res, next) => {
       )
     ).limit(1);
 
-    if (!restaurant || restaurant.restaurant_status !== 'ACTIVE') {
+    if (!isRestaurantAvailable(restaurant)) {
       return res.status(403).json({
         success: false,
         code: 'RESTAURANT_UNAVAILABLE',
@@ -276,7 +290,7 @@ exports.startTableSession = async (req, res, next) => {
       and(eq(restaurants.id, table.restaurant_id), eq(restaurants.is_deleted, false))
     ).limit(1);
 
-    if (!restaurant || restaurant.restaurant_status !== 'ACTIVE') {
+    if (!isRestaurantAvailable(restaurant)) {
       return res.status(403).json({ success: false, code: 'RESTAURANT_UNAVAILABLE', message: 'This restaurant has been paused.' });
     }
 
@@ -527,7 +541,7 @@ exports.getRestaurantMenu = async (req, res, next) => {
         )
       ).limit(1);
 
-      if (!found || found.restaurant_status !== 'ACTIVE') {
+      if (!isRestaurantAvailable(found)) {
         return res.status(403).json({ success: false, code: 'RESTAURANT_UNAVAILABLE', message: 'This restaurant has been paused.' });
       }
       restaurant = found;

@@ -34,7 +34,7 @@ exports.checkSubscription = async (req, res, next) => {
     const now = new Date();
     
     // Check if subscription end date has passed
-    if (registry.subscriptionEndDate && new Date(registry.subscriptionEndDate) < now) {
+    if (registry.subscriptionEndDate && new Date(registry.subscriptionEndDate) <= now) {
       if (registry.status !== 'INACTIVE' && registry.subscriptionStatus !== 'EXPIRED') {
         registry.subscriptionStatus = 'EXPIRED';
         if (registry.id) {

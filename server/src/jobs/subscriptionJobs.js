@@ -21,15 +21,17 @@ const initSubscriptionJobs = () => {
         // If restaurant is paused or inactive, skip active reminders
         if (restaurant.restaurant_status === 'INACTIVE') continue;
 
-        // In PostgreSQL schema, restaurants has deletedat, plan_id, etc.
-        // If plan subscription tracking is active, check expiry
-        if (restaurant.deletedat && new Date(restaurant.deletedat) < now) {
-          if (restaurant.restaurant_status !== 'INACTIVE') {
-            await db.update(restaurants)
-              .set({ restaurant_status: 'INACTIVE', updatedat: new Date() })
-              .where(eq(restaurants.id, restaurant.id));
-            await sendReminder(restaurant, 'EXPIRED', 0);
-          }
+        const subEndDate = restaurant.subscription_end_date
+          ? new Date(restaurant.subscription_end_date)
+          : (restaurant.createdat
+              ? new Date(new Date(restaurant.createdat).getTime() + 30 * 24 * 60 * 60 * 1000)
+              : null);
+
+        if (subEndDate && subEndDate <= now) {
+          await db.update(restaurants)
+            .set({ restaurant_status: 'INACTIVE', updatedat: new Date() })
+            .where(eq(restaurants.id, restaurant.id));
+          await sendReminder(restaurant, 'EXPIRED', 0);
         }
       }
       console.log('[SubscriptionJob] Daily check complete.');

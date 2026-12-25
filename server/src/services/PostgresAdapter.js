@@ -65,6 +65,12 @@ class PostgresAdapter {
   }
 
   formatRestaurant(row) {
+    const subscriptionStartDate = row.subscription_start_date || row.createdat;
+    const subscriptionEndDate = row.subscription_end_date
+      ? new Date(row.subscription_end_date)
+      : (row.createdat ? new Date(new Date(row.createdat).getTime() + 30 * 24 * 60 * 60 * 1000) : null);
+    const isExpired = subscriptionEndDate ? subscriptionEndDate.getTime() <= Date.now() : false;
+
     return {
       _id: row.id,
       id: row.id,
@@ -79,8 +85,12 @@ class PostgresAdapter {
       address: row.address || {},
       status: row.restaurant_status,
       selectedPlan: row.plan_id || 'STARTER',
-      subscriptionStatus: row.restaurant_status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE',
-      isActive: row.restaurant_status === 'ACTIVE' && !row.is_deleted,
+      subscriptionStartDate,
+      subscriptionEndDate,
+      subscriptionStatus: isExpired
+        ? 'EXPIRED'
+        : (row.restaurant_status === 'ACTIVE' ? 'ACTIVE' : 'INACTIVE'),
+      isActive: row.restaurant_status === 'ACTIVE' && !row.is_deleted && !isExpired,
       tableAllocationMode: row.table_allocation_mode,
       assignmentSettings: { mode: row.table_allocation_mode, defaultCapacity: 5 },
       currency: 'INR',

@@ -75,9 +75,21 @@ function SubdomainWrapper({ subdomain, children }) {
       .then(async (res) => {
         if (cancelled) return;
 
-        // A genuine "restaurant not found" is a 404. Anything else (5xx, gateway
-        // errors, rate limiting) is a TEMPORARY outage and must not be shown as 404.
+        // A genuine "restaurant not found" is a 404.
         if (res.status === 404) return setState({ status: 'notFound' });
+        if (res.status === 403) {
+          const errData = await res.json().catch(() => null);
+          if (cancelled) return;
+          if (
+            !errData?.code ||
+            errData.code === 'RESTAURANT_UNAVAILABLE' ||
+            errData.code === 'RESTAURANT_PAUSED' ||
+            errData.code.startsWith('SUBSCRIPTION_')
+          ) {
+            return setState({ status: 'paused' });
+          }
+        }
+        // Anything else (5xx, gateway errors, rate limiting) is a TEMPORARY outage.
         if (!res.ok) return setState({ status: 'unavailable', code: res.status });
 
         const data = await res.json().catch(() => null);
@@ -100,6 +112,22 @@ function SubdomainWrapper({ subdomain, children }) {
   if (state.status === 'loading') return <div className="min-h-screen bg-gray-50 flex items-center justify-center"><Loader2 className="animate-spin text-orange-500 w-8 h-8" /></div>;
 
   if (state.status === 'notFound') return <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 text-center"><h1 className="text-4xl text-gray-800 font-bold mb-2">404</h1><p className="text-gray-500 text-lg">Page not available</p></div>;
+
+  if (state.status === 'paused') return (
+    <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
+      <div className="bg-white rounded-3xl shadow-sm border border-gray-100 p-8 max-w-sm w-full">
+        <p className="text-lg sm:text-xl font-semibold text-gray-800 leading-relaxed mb-6">
+          This restaurant has been paused. Contact admin to resume.
+        </p>
+        <button
+          onClick={() => setReloadKey((k) => k + 1)}
+          className="px-6 py-2.5 rounded-full bg-orange-500 text-white font-semibold hover:bg-orange-600 transition-colors cursor-pointer"
+        >
+          Try again
+        </button>
+      </div>
+    </div>
+  );
 
   if (state.status === 'unavailable') return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 text-center">

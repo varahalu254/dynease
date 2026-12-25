@@ -367,7 +367,15 @@ export default function HomePage({ forcedSlug }) {
       return (
         <div className="min-h-dvh bg-[var(--color-background)] flex flex-col items-center justify-center p-6 text-center">
           <div className="bg-white rounded-[var(--radius-sm)] shadow-sm border border-[var(--color-border)] p-8 max-w-sm w-full">
-            <p className="text-[var(--color-text)] font-medium">This restaurant has been paused.</p>
+            <p className="text-lg sm:text-xl text-[var(--color-text)] font-semibold leading-relaxed mb-6">
+              This restaurant has been paused. Contact admin to resume.
+            </p>
+            <button
+              onClick={() => window.location.reload()}
+              className="bg-[var(--color-primary)] text-white px-6 py-2.5 rounded-[var(--radius-sm)] text-sm uppercase tracking-wider font-medium cursor-pointer"
+            >
+              Try again
+            </button>
           </div>
         </div>
       );

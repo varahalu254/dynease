@@ -353,8 +353,16 @@ export default function QRMenuLoader() {
   if (step === 'restaurant_paused') {
     return (
       <div className="min-h-dvh bg-gray-50 flex flex-col items-center justify-center p-6 text-center">
-        <div className="bg-white rounded-3xl shadow-xl p-8 max-w-xs w-full border border-gray-100">
-          <p className="text-sm font-medium text-gray-800">This restaurant has been paused.</p>
+        <div className="bg-white rounded-3xl shadow-xl p-8 max-w-sm w-full border border-gray-100">
+          <p className="text-lg sm:text-xl font-semibold text-gray-800 leading-relaxed mb-6">
+            This restaurant has been paused. Contact admin to resume.
+          </p>
+          <button
+            onClick={() => window.location.reload()}
+            className="w-full flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-xl transition-colors text-sm cursor-pointer"
+          >
+            <RefreshCw size={16} /> Try again
+          </button>
         </div>
       </div>
     );

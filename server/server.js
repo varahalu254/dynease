@@ -54,23 +54,19 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 // Initialize Supabase PostgreSQL & CRON jobs
-pool.query('SELECT current_database(), now()')
-  .then(() => {
-    console.log('[PostgreSQL] Connected to Supabase PostgreSQL successfully via Drizzle client');
-    const { seedPlansIfMissing } = require('./src/services/PlanSeedService');
-    seedPlansIfMissing().catch(e => console.error('[PostgreSQL] Plan seeding error:', e.message));
-    initRosterCron();
-    initSubscriptionJobs();
-    initAssignmentTimeoutJobs();
-  })
-  .catch((err) => {
-    console.error('[PostgreSQL] Supabase connection error:', err.code || '', err.message);
-    if (/tenant\/user|ENOTFOUND|not found/i.test(err.message || '')) {
-      console.error(
-        '[PostgreSQL] Hint: DATABASE_URL references a Supabase pooler tenant that does not exist. ' +
-        'Verify the project ref + region and that the Transaction Pooler URL (host aws-0-<region>.pooler.supabase.com, port 6543, ' +
-        'user postgres.<project-ref>) from Supabase Dashboard -> Connect matches the value deployed in Hostinger hPanel.'
-      );
-    }
-  });
+async function initializeJobs() {
+  try {
+    await pool.query('SELECT 1');
+    await require('./src/services/PlanSeedService').seedPlansIfMissing();
+  } catch (error) {
+    console.error('[Startup] Database initialization failed. Retrying in 5 seconds.', error.code);
+    setTimeout(initializeJobs, 5000).unref();
+    return;
+  }
+  initRosterCron();
+  initSubscriptionJobs();
+  initAssignmentTimeoutJobs();
+  app.locals.jobsReady = true;
+}
+initializeJobs();
 

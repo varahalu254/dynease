@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { db, schema } = require('../db/client');
-const { eq, and, or, sql, desc, isNull } = require('drizzle-orm');
+const { eq, and, or, sql, desc, isNull, inArray } = require('drizzle-orm');
 const {
   restaurants,
   tables,
@@ -890,14 +890,16 @@ exports.getCustomerOrders = async (req, res, next) => {
       eq(customer_orders.visit_id, ord.id)
     ).orderBy(desc(customer_orders.createdat));
 
+    const tbl = req.customerSession.table;
     if (childCustOrders.length > 0) {
+      const rows = await db.select().from(order_items).where(inArray(order_items.order_id, childCustOrders.map(order => order.id)));
+      const itemsByOrder = new Map();
+      for (const item of rows) {
+        if (!itemsByOrder.has(item.order_id)) itemsByOrder.set(item.order_id, []);
+        itemsByOrder.get(item.order_id).push(item);
+      }
       for (const cco of childCustOrders) {
-
-        const items = await db.select().from(order_items).where(
-          eq(order_items.order_id, cco.id)
-        );
-        const [tbl] = ord.table_id ? await db.select().from(tables).where(eq(tables.id, ord.table_id)).limit(1) : [null];
-
+        const items = itemsByOrder.get(cco.id) || [];
         formattedOrders.push({
           id: cco.id,
           _id: cco.id,
@@ -940,7 +942,7 @@ exports.getCustomerOrders = async (req, res, next) => {
         )
       );
 
-      const [tbl] = ord.table_id ? await db.select().from(tables).where(eq(tables.id, ord.table_id)).limit(1) : [null];
+
 
       formattedOrders.push({
         id: ord.id,

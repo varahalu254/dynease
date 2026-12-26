@@ -20,6 +20,13 @@
 
 let io = null;
 
+// Share only outstanding reads. The next delivery after settlement checks current access again.
+const checks = new Map();
+function checkOnce(key, read) {
+  if (!checks.has(key)) checks.set(key, read().finally(() => checks.delete(key)));
+  return checks.get(key);
+}
+
 const init = (server) => {
   io = server;
 };
@@ -33,7 +40,7 @@ async function deliver(socket, room, event, payload, orderId) {
     if (event === 'visit_closed' || event === 'allocation_cancelled') {
       if (visitId !== payload.visitId) return;
     } else {
-      const active = await require('./CustomerSessionService').findActiveSession(sessionToken);
+      const active = await checkOnce('visit:' + sessionToken, () => require('./CustomerSessionService').findActiveSession(sessionToken));
       if (!active || active.visit.id !== visitId) {
         socket.leave(room);
         return;
@@ -42,8 +49,8 @@ async function deliver(socket, room, event, payload, orderId) {
     }
   } else {
     const previous = socket.data.user;
-    const current = previous && await require('./PostgresAdapter').findUserById(previous.id);
-    if (!current?.isActive || socket.data.expiresAt <= Date.now() ||
+    const current = previous && await checkOnce('user:' + previous.id, () => require('./PostgresAdapter').findUserById(previous.id));
+    if (!current?.isActive || current.access !== 'full' || socket.data.expiresAt <= Date.now() ||
         current.sessionVersion !== previous.sessionVersion || current.role !== previous.role ||
         current.restaurantId !== previous.restaurantId) {
       socket.disconnect(true);

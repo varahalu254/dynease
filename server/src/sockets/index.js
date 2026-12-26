@@ -38,7 +38,7 @@ module.exports = (io) => {
         );
         if (decoded?.id) {
           const user = await PostgresAdapter.findUserById(decoded.id);
-          if (!user?.isActive || user.sessionVersion !== decoded.sessionVersion) {
+          if (!user?.isActive || user.access !== 'full' || user.sessionVersion !== decoded.sessionVersion) {
             return next(new Error('Session expired'));
           }
           socket.data.user = user;
@@ -59,11 +59,12 @@ module.exports = (io) => {
     if (isSystemAdmin) {
       socket.join('admin:system');
     } else if (user?.restaurantId) {
-      socket.join(`restaurant:${user.restaurantId}`);
+      if (user.role === 'KITCHEN_STAFF') socket.join(`kitchen:${user.restaurantId}`);
+      else socket.join(`restaurant:${user.restaurantId}`);
       socket.join(`menu:${user.restaurantId}`);
 
       // Waiters / kitchen staff are restaurant staff.
-      if (user.userType === 'STAFF' || user.role === 'RESTAURANT_STAFF') {
+      if (user.role === 'RESTAURANT_STAFF') {
         socket.join(`waiter:${user.restaurantId}`);
         socket.join(`waiter_user:${user.id}`);
       }
@@ -84,7 +85,7 @@ module.exports = (io) => {
 
     socket.on('restaurant:join', (restaurantId) => {
       const rid = resolveRestaurant(restaurantId);
-      if (rid) socket.join(`restaurant:${rid}`);
+      if (rid && user?.role !== 'KITCHEN_STAFF') socket.join(`restaurant:${rid}`);
     });
 
     socket.on('kitchen:join', (restaurantId) => {
@@ -95,6 +96,7 @@ module.exports = (io) => {
     socket.on('waiter:join', (payload = {}) => {
       const { restaurantId, waiterId } = payload || {};
       const rid = resolveRestaurant(restaurantId);
+      if (user?.role === 'KITCHEN_STAFF') return;
       const wid = user?.id || (rid ? waiterId : null);
       if (rid) socket.join(`waiter:${rid}`);
       if (wid) socket.join(`waiter_user:${wid}`);

@@ -125,21 +125,22 @@ class SubscriptionService {
     if (!restaurantRegistry) throw new Error('Restaurant registry not found');
 
     const restaurantId = restaurantRegistry.restaurantId || restaurantRegistry.id;
+    const store = tenantDb?.select ? tenantDb : db;
     let limits = null;
     let planName = 'Starter';
     let planId = 'STARTER';
     let features = {};
 
     // Fetch restaurant and active plan from PostgreSQL if restaurantId is provided
-    if (restaurantId) {
+    if (restaurantId && !tenantDb?.model) {
       try {
-        const [rest] = await db.select().from(restaurants).where(
+        const [rest] = await store.select().from(restaurants).where(
           and(eq(restaurants.id, restaurantId), eq(restaurants.is_deleted, false))
         ).limit(1);
 
         if (rest) {
           if (rest.plan_id) {
-            const [dbPlan] = await db.select().from(plans).where(eq(plans.id, rest.plan_id)).limit(1);
+            const [dbPlan] = await store.select().from(plans).where(eq(plans.id, rest.plan_id)).limit(1);
             if (dbPlan) {
               const canonicalPlan = getPlan(dbPlan.name) || getPlan(dbPlan.configuration?.planId);
               planName = dbPlan.name;
@@ -170,6 +171,7 @@ class SubscriptionService {
           }
         }
       } catch (err) {
+        if (store !== db) throw err;
         console.error('[SubscriptionService] Error resolving restaurant plan:', err.message);
       }
     }
@@ -210,17 +212,17 @@ class SubscriptionService {
       // Query Supabase PostgreSQL via Drizzle ORM
       try {
         if (restaurantId) {
-          const [tRes] = await db.select({ count: sql`count(*)` }).from(tables).where(
+          const [tRes] = await store.select({ count: sql`count(*)` }).from(tables).where(
             and(eq(tables.restaurant_id, restaurantId), eq(tables.is_deleted, false))
           );
           tableCount = parseInt(tRes?.count || '0', 10);
 
-          const [mRes] = await db.select({ count: sql`count(*)` }).from(menu_categories_items).where(
+          const [mRes] = await store.select({ count: sql`count(*)` }).from(menu_categories_items).where(
             and(eq(menu_categories_items.restaurant_id, restaurantId), isNull(menu_categories_items.deletedat))
           );
           menuItemCount = parseInt(mRes?.count || '0', 10);
 
-          const [sRes] = await db.select({ count: sql`count(*)` }).from(users).where(
+          const [sRes] = await store.select({ count: sql`count(*)` }).from(users).where(
             and(
               eq(users.restaurant_id, restaurantId),
               eq(users.user_type, 'STAFF'),
@@ -231,6 +233,7 @@ class SubscriptionService {
           staffCount = parseInt(sRes?.count || '0', 10);
         }
       } catch (err) {
+        if (store !== db) throw err;
         console.error('[SubscriptionService] Error counting usage from PostgreSQL:', err.message);
       }
     }
@@ -270,6 +273,15 @@ class SubscriptionService {
    * Asserts whether creating N units of a resource is allowed under the current plan.
    * Throws 403 error with detailed code if limit is reached.
    */
+  async withCapacity(registry, resource, units, write) {
+    return db.transaction(async tx => {
+      const id = registry.restaurantId || registry.id;
+      await tx.select({ id: restaurants.id }).from(restaurants).where(eq(restaurants.id, id)).for('update');
+      if (units > 0) await this.checkResourceLimit(tx, registry, resource, units);
+      return write(tx);
+    });
+  }
+
   async checkResourceLimit(tenantDb, restaurantRegistry, resourceType, additionalUnits = 1) {
     const { limits, usage } = await this.getUsageAndLimits(tenantDb, restaurantRegistry);
 

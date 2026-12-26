@@ -1,3 +1,5 @@
+const { roleFor, restaurantAccess } = require('../utils/accountAccess');
+const handoff = require('../services/LoginHandoff');
 const bcrypt = require('bcrypt');
 const { db, schema } = require('../db/client');
 const { eq, and, or, sql } = require('drizzle-orm');
@@ -193,6 +195,9 @@ exports.registerRestaurantOwner = async (req, res, next) => {
       message: 'Registration request submitted! Please wait for system admin approval.'
     });
   } catch (error) {
+    if ((error.cause || error).constraint === 'restaurants_active_domain_unique') {
+      return res.status(409).json({ success: false, message: 'Restaurant domain is already in use.' });
+    }
     next(error);
   }
 };
@@ -228,9 +233,7 @@ exports.login = async (req, res, next) => {
     }
 
     // Role mapping
-    const role = userRow.user_type === 'SYSTEM_ADMIN' 
-      ? 'SUPER_ADMIN' 
-      : (userRow.user_type === 'ADMIN' ? 'RESTAURANT_OWNER' : 'RESTAURANT_STAFF');
+    const role = roleFor(userRow);
 
     let user = {
       ...userRow,
@@ -257,7 +260,8 @@ exports.login = async (req, res, next) => {
               message: `Your restaurant registration was not approved.${rest.rejection_reason ? ' Reason: ' + rest.rejection_reason : ''}`
             });
           }
-          if (rest.restaurant_status === 'PAUSED' || rest.restaurant_status === 'INACTIVE') {
+          user.access = restaurantAccess(rest, role);
+          if (user.access === 'blocked') {
             return res.status(403).json({
               success: false,
               message: 'Your restaurant account is currently paused or inactive. Please contact support.'
@@ -282,6 +286,16 @@ exports.login = async (req, res, next) => {
       }
     }
 
+    if (!user.isActive || (role !== 'SUPER_ADMIN' && !user.restaurantId)) {
+      return res.status(403).json({ success: false, message: 'Account unavailable.' });
+    }
+    if (req.body.webHandoff && req.headers.origin) {
+      const destination = 'https://' + (role === 'SUPER_ADMIN' ? 'admin' : user.restaurantId.slug) + '.dynease.in';
+      if (req.headers.origin !== destination) {
+        const code = await handoff.issue(user, destination);
+        return res.json({ success: true, handoffUrl: destination + '/login#handoff=' + code });
+      }
+    }
     createSendToken(user, 200, res);
   } catch (error) {
     next(error);
@@ -298,9 +312,7 @@ exports.getMe = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const role = userRow.user_type === 'SYSTEM_ADMIN' 
-      ? 'SUPER_ADMIN' 
-      : (userRow.user_type === 'ADMIN' ? 'RESTAURANT_OWNER' : 'RESTAURANT_STAFF');
+    const role = roleFor(userRow);
 
     let user = {
       ...userRow,
@@ -323,6 +335,7 @@ exports.getMe = async (req, res, next) => {
           subdomain: rest.domain,
           slug: rest.domain
         };
+        user.access = req.user.access;
         user.restaurantId = restObj;
         user.restaurant = restObj;
         user.restaurantName = rest.restaurant_name || rest.name;

@@ -22,6 +22,13 @@ router.post('/setup-password', authLimiter, async (req, res, next) => {
     res.status(ok ? 200 : 400).json({ success: ok, message: ok ? 'Password saved.' : 'This setup link is invalid or expired.' });
   } catch (error) { next(error); }
 });
+router.post('/handoff', authLimiter, async (req, res, next) => {
+  try {
+    const user = await require('../services/LoginHandoff').consume(req.body.code, req.headers.origin);
+    if (!user) return res.status(401).json({ success: false, message: 'Sign-in link expired. Please sign in again.' });
+    require('../utils/jwt').createSendToken(user, 200, res);
+  } catch (error) { next(error); }
+});
 router.post('/login', authLimiter, authController.login);
 router.get('/me', protect, authController.getMe);
 router.put('/change-password', protect, authController.changePassword);

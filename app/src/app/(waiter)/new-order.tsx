@@ -1,3 +1,4 @@
+import type { DiningTable, NewOrder } from '../../../../shared/api';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -15,8 +16,8 @@ import apiClient from '../../api/client';
 
 export default function NewOrderScreen() {
   const router = useRouter();
-  const [tables, setTables] = useState<any[]>([]);
-  const [selectedTable, setSelectedTable] = useState<any | null>(null);
+  const [tables, setTables] = useState<DiningTable[]>([]);
+  const [selectedTable, setSelectedTable] = useState<DiningTable | null>(null);
   const [menuItems, setMenuItems] = useState<any[]>([]);
   const [categories, setCategories] = useState<string[]>(['ALL']);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -145,7 +146,7 @@ export default function NewOrderScreen() {
     }
 
     const tableId = selectedTable.id || selectedTable._id;
-    const tableCode = selectedTable.table_code || selectedTable.tableCode || selectedTable.table_number || 'Table';
+    const tableCode = selectedTable.tableNumber || 'Table';
     const activeVisitId = activeVisitsMap[tableId];
 
     setIsSubmitting(true);
@@ -177,11 +178,11 @@ export default function NewOrderScreen() {
           quantity: item.quantity,
           size: item.size || ''
         }));
-        const res = await apiClient.post('/public/orders', {
+        const res = await apiClient.post('/restaurant/orders', {
           tableId,
           customerName: 'Dine-in Guest',
           items: payloadItems
-        });
+        } satisfies NewOrder);
 
         if (res.data?.success) {
           Alert.alert(
@@ -211,7 +212,7 @@ export default function NewOrderScreen() {
           {selectedTable ? (
             <View style={styles.selectedTableBadge}>
               <Text style={styles.selectedTableBadgeText}>
-                Active: Table {selectedTable.table_code || selectedTable.tableCode || selectedTable.table_number}
+                Active: Table {selectedTable.tableNumber}
               </Text>
             </View>
           ) : null}
@@ -227,7 +228,7 @@ export default function NewOrderScreen() {
             const isSelected = selectedTable && (selectedTable.id || selectedTable._id) === (item.id || item._id);
             const tableId = item.id || item._id;
             const hasVisit = !!activeVisitsMap[tableId];
-            const code = item.table_code || item.tableCode || item.table_number || 'T';
+            const code = item.tableNumber || 'T';
 
             return (
               <TouchableOpacity

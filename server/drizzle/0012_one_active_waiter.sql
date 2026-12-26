@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "tables_assignment_one_active" ON "tables_assignment" USING btree ("table_id") WHERE "tables_assignment"."assignment_status" = 'ASSIGNED';

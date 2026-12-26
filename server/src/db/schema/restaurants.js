@@ -9,8 +9,10 @@ const {
   index,
   numeric,
   integer,
+  uniqueIndex,
 } = require('drizzle-orm/pg-core');
 
+const { sql } = require('drizzle-orm');
 const { plans } = require('./plans');
 const {
   restaurantStatusEnum,
@@ -45,6 +47,7 @@ const restaurants = pgTable(
       .default('MANUAL'),
     is_deleted: boolean('is_deleted').notNull().default(false),
     rejection_reason: text('rejection_reason'),
+    expiry_notified_for: timestamp('expiry_notified_for', { withTimezone: true }),
     subscription_start_date: timestamp('subscription_start_date', { withTimezone: true })
       .defaultNow(),
     subscription_end_date: timestamp('subscription_end_date', { withTimezone: true }),
@@ -58,6 +61,7 @@ const restaurants = pgTable(
   },
   (table) => [
     index('restaurants_status_idx').on(table.restaurant_status),
+    uniqueIndex('restaurants_active_domain_unique').on(sql`lower(${table.domain})`).where(sql`${table.is_deleted} = false`),
     index('restaurants_domain_idx').on(table.domain),
   ]
 ).enableRLS();

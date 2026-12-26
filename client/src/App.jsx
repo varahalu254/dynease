@@ -109,6 +109,7 @@ function SubdomainWrapper({ subdomain, children }) {
     return () => { cancelled = true; };
   }, [subdomain, reloadKey]);
 
+  if (['/login', '/restaurant/subscription'].includes(window.location.pathname)) return children;
   if (state.status === 'loading') return <div className="min-h-screen bg-gray-50 flex items-center justify-center"><Loader2 className="animate-spin text-orange-500 w-8 h-8" /></div>;
 
   if (state.status === 'notFound') return <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 text-center"><h1 className="text-4xl text-gray-800 font-bold mb-2">404</h1><p className="text-gray-500 text-lg">Page not available</p></div>;
@@ -177,6 +178,7 @@ function App() {
               {/* QR Entry - resolves token and sets session */}
               <Route path="/t/:qrToken" element={<QRMenuLoader />} />
               <Route path="/menu/:qrToken" element={<QRMenuLoader />} />
+              <Route path="/kitchen/orders" element={<KitchenOrders />} />
               <Route path="/login" element={<Login />} />
               <Route path="/register" element={<RegisterRestaurant />} />
               <Route path="/advertise" element={<AdvertisementForm />} />

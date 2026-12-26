@@ -1,39 +1,15 @@
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
-import { io, Socket } from 'socket.io-client';
 import apiClient from '../../api/client';
-import Constants from 'expo-constants';
-import { Platform } from 'react-native';
-
-const resolveSocketUrl = (): string => {
-  const envUrl = process.env.EXPO_PUBLIC_API_URL;
-  if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
-    return envUrl.replace(/\/api$/, '');
-  }
-  if (Platform.OS === 'web') {
-    return envUrl ? envUrl.replace(/\/api$/, '') : 'http://localhost:5000';
-  }
-  const hostUri = Constants.expoConfig?.hostUri || (Constants as any).manifest2?.extra?.expoGo?.debuggerHost;
-  const hostIp = hostUri ? hostUri.split(':')[0] : null;
-  if (hostIp && hostIp !== 'localhost' && hostIp !== '127.0.0.1') {
-    return `http://${hostIp}:5000`;
-  }
-  if (Platform.OS === 'android') {
-    return 'http://10.0.2.2:5000';
-  }
-  return envUrl ? envUrl.replace(/\/api$/, '') : 'http://localhost:5000';
-};
+import { connectStaffSocket } from '../../api/socket';
 
 export default function KitchenDashboard() {
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [restaurantId, setRestaurantId] = useState<string | null>(null);
-  const socketRef = useRef<Socket | null>(null);
-
   const fetchOrders = async () => {
     try {
       const res = await apiClient.get('/restaurant/orders?type=live');
@@ -67,34 +43,18 @@ export default function KitchenDashboard() {
   };
 
   useEffect(() => {
-    let mounted = true;
     fetchOrders();
-    (async () => {
-      try {
-        const me = await apiClient.get('/auth/me');
-        const user = me.data?.data?.user;
-        const rid = user?.restaurantId?.id || user?.restaurantId?._id;
-        if (rid) setRestaurantId(rid);
-      } catch (e) {
-        console.error(e);
-      }
-    })();
-
-    const socket = io(resolveSocketUrl(), { transports: ['websocket', 'polling'], auth: {} });
-    socketRef.current = socket;
-    socket.on('connect', () => {
-      if (restaurantId) socket.emit('kitchen:join', restaurantId);
-    });
+    const socket = connectStaffSocket();
+    socket.on('connect', fetchOrders);
     socket.on('new_order', fetchOrders);
     socket.on('order_updated', fetchOrders);
 
-    const int = setInterval(fetchOrders, 2000);
+    const int = setInterval(() => { if (!socket.connected) fetchOrders(); }, 10000);
     return () => {
-      mounted = false;
       clearInterval(int);
       socket.disconnect();
     };
-  }, [restaurantId]);
+  }, []);
 
   return (
     <View style={styles.container}>

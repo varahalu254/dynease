@@ -1,9 +1,10 @@
+import type { LoginResponse } from '../../../shared/api';
 import apiClient from './client';
 
 export const loginApi = async (email: string, password: string, subdomain?: string) => {
   try {
     const config = subdomain ? { headers: { 'x-tenant-subdomain': subdomain } } : {};
-    const response = await apiClient.post('/auth/login', { email, password }, config);
+    const response = await apiClient.post<LoginResponse>('/auth/login', { email, password }, config);
     return response.data;
   } catch (error: any) {
     if (error.response && error.response.data) {
@@ -14,7 +15,7 @@ export const loginApi = async (email: string, password: string, subdomain?: stri
       throw apiError;
     }
     const msg = error?.message || 'Network error. Please check your connection.';
-    throw new Error(msg.includes('Network') ? msg : 'Network error. Please check your connection.');
+    throw new Error(msg);
   }
 };
 

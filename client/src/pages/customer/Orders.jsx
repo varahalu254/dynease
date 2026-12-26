@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState } from 'react';
 import {
   ArrowLeft,
   Loader2,
@@ -20,24 +20,21 @@ import {
   Phone
 } from 'lucide-react';
 import { useNavigate, Link } from 'react-router-dom';
-import { useRestaurant, getTenantHeaders } from '../../context/RestaurantContext';
-import { io } from 'socket.io-client';
+import { useRestaurant } from '../../context/RestaurantContext';
 import ServiceRequestModal from '../../components/customer/ServiceRequestModal';
 
 export default function Orders() {
   const navigate = useNavigate();
-  const { session, myOrders, addToCart, setLiveOrdersCount, resetDiningSession } = useRestaurant();
-  const [ordersData, setOrdersData] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { session, addToCart, ordersData: history, socketConnected, refreshOrders } = useRestaurant();
+  const ordersData = history || [];
+  const loading = Boolean(session?.qrToken && history === undefined);
   const [refreshing, setRefreshing] = useState(false);
   const [tab, setTab] = useState('LIVE'); // 'LIVE' | 'PAST'
   const [copiedId, setCopiedId] = useState(null);
   const [reorderSuccessMsg, setReorderSuccessMsg] = useState('');
   const [isServiceModalOpen, setIsServiceModalOpen] = useState(false);
-  const [socketConnected, setSocketConnected] = useState(false);
   const [expandedOrders, setExpandedOrders] = useState({});
 
-  const tableId = session?.table?.id || session?.table?.tableId || '';
   const tableNumber = session?.table?.tableNumber || '';
   const restaurantName = session?.restaurant?.name || 'Restaurant';
 
@@ -56,137 +53,10 @@ export default function Orders() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const fetchOrders = useCallback(async (isSilent = false) => {
-    if (!isSilent) setRefreshing(true);
-
-    try {
-      const url = import.meta.env.VITE_API_URL + '/public/orders';
-      const res = await fetch(url, { credentials: 'include', headers: getTenantHeaders() });
-      const data = await res.json();
-
-      if (res.status === 401) {
-        setOrdersData([]);
-        setLiveOrdersCount(0);
-      } else if (data.success && Array.isArray(data.data?.orders)) {
-        const sorted = data.data.orders.sort(
-          (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
-        );
-        setOrdersData(sorted);
-
-        // Update live orders count in context
-        const liveCount = sorted.filter(
-          o => !['COMPLETED', 'CANCELLED', 'PAID'].includes((o.status || '').toUpperCase())
-        ).length;
-        if (setLiveOrdersCount) {
-          setLiveOrdersCount(liveCount);
-        }
-      }
-    } catch (err) {
-      console.error('Failed to fetch orders:', err);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [setLiveOrdersCount]);
-
-  // Initial fetch and polling fallback
-  useEffect(() => {
-    fetchOrders(false);
-    const interval = setInterval(() => fetchOrders(true), 3000);
-    return () => clearInterval(interval);
-  }, [fetchOrders]);
-
-  // Socket.IO real-time connection
-  useEffect(() => {
-    const socketUrl = (import.meta.env.VITE_API_URL || '').replace(/\/api$/, '') || undefined;
-    const token = localStorage.getItem('token');
-    const socket = io(socketUrl, {
-      withCredentials: true,
-      transports: ['websocket', 'polling'],
-      reconnectionAttempts: 5,
-      auth: token ? { token } : {},
-    });
-
-    socket.on('connect', () => {
-      setSocketConnected(true);
-      // Join table room if table is known
-      if (tableId) {
-        socket.emit('customer:join_table', tableId);
-      }
-      // Join individual order rooms
-      myOrders.forEach(id => {
-        if (id) socket.emit('customer:join', id);
-      });
-    });
-
-    socket.on('disconnect', () => {
-      setSocketConnected(false);
-    });
-
-    socket.on('order_updated', (updatedOrder) => {
-      if (!updatedOrder) return;
-      const updatedId = (updatedOrder.id || updatedOrder._id)?.toString();
-      const updatedVisitId = (updatedOrder.visitId || updatedOrder.visit_id)?.toString();
-
-      setOrdersData(prev => {
-        const matches = (o) => {
-          const oId = (o.id || o._id)?.toString();
-          const oVisitId = (o.visitId || o.visit_id)?.toString();
-          return (
-            (updatedId && (oId === updatedId || oVisitId === updatedId)) ||
-            (updatedVisitId && (oId === updatedVisitId || oVisitId === updatedVisitId))
-          );
-        };
-
-        const exists = prev.some(matches);
-        let updatedList;
-        if (exists) {
-          updatedList = prev.map(o =>
-            matches(o)
-              ? {
-                  ...o,
-                  ...updatedOrder,
-                  id: o.id || o._id,
-                  visitId: o.visitId || updatedOrder.visitId || o.visit_id,
-                  status: updatedOrder.status || o.status
-                }
-              : o
-          );
-        } else {
-          if (!['COMPLETED', 'CANCELLED', 'PAID'].includes((updatedOrder.status || '').toUpperCase())) {
-            updatedList = [updatedOrder, ...prev];
-          } else {
-            updatedList = prev;
-          }
-        }
-
-        const liveCount = updatedList.filter(
-          o => !['COMPLETED', 'CANCELLED', 'PAID'].includes((o.status || '').toUpperCase())
-        ).length;
-        if (setLiveOrdersCount) setLiveOrdersCount(liveCount);
-
-        return updatedList;
-      });
-
-      fetchOrders(true);
-    });
-
-    socket.on('visit_closed', () => {
-      fetchOrders(true);
-    });
-
-    socket.on('allocation_cancelled', () => {
-      fetchOrders(true);
-    });
-
-    socket.on('more_items_added', () => {
-      fetchOrders(true);
-    });
-
-    return () => {
-      socket.disconnect();
-    };
-  }, [tableId, myOrders, setLiveOrdersCount, fetchOrders]);
+  const fetchOrders = async () => {
+    setRefreshing(true);
+    try { await refreshOrders(); } finally { setRefreshing(false); }
+  };
 
   // Reorder functionality: re-add past order items to cart
   const handleReorder = (order) => {

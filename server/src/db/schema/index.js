@@ -21,6 +21,7 @@ const { ads_visibility } = require('./ads_visibility');
 
 module.exports = {
   ...enums,
+  ...require('./operations'),
   password_setup,
   ads,
   users,

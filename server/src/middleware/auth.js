@@ -28,7 +28,7 @@ const protect = async (req, res, next) => {
       currentUser = await PostgresAdapter.findUserById(decoded.id);
     } catch (dbError) {
       console.error('[Auth] Database lookup error:', dbError.message);
-      return res.status(401).json({ success: false, message: 'Error verifying user.', error: dbError.message });
+      return res.status(503).json({ success: false, message: 'Account service temporarily unavailable.' });
     }
 
     if (!currentUser) {
@@ -44,6 +44,11 @@ const protect = async (req, res, next) => {
       return res.status(401).json({ success: false, message: 'Session expired. Please log in again.' });
     }
 
+    const endpoint = req.originalUrl?.split('?')[0];
+    const billingEndpoints = ['/api/auth/me', '/api/restaurant/subscription', '/api/restaurant/subscription/renew'];
+    if (currentUser.access === 'blocked' || (currentUser.access === 'billing' && !billingEndpoints.includes(endpoint))) {
+      return res.status(403).json({ success: false, code: 'ACCOUNT_RESTRICTED', message: 'Restaurant operations are unavailable.' });
+    }
     // Grant access to protected route
     req.user = currentUser;
     next();

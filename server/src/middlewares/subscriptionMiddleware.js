@@ -35,15 +35,6 @@ exports.checkSubscription = async (req, res, next) => {
     
     // Check if subscription end date has passed
     if (registry.subscriptionEndDate && new Date(registry.subscriptionEndDate) <= now) {
-      if (registry.status !== 'INACTIVE' && registry.subscriptionStatus !== 'EXPIRED') {
-        registry.subscriptionStatus = 'EXPIRED';
-        if (registry.id) {
-          await db.update(schema.restaurants)
-            .set({ restaurant_status: 'INACTIVE', updatedat: new Date() })
-            .where(eq(schema.restaurants.id, registry.id))
-            .catch((err) => console.error('[Subscription Middleware] Status update error:', err.message));
-        }
-      }
       return res.status(403).json({ 
         success: false, 
         code: 'SUBSCRIPTION_EXPIRED',

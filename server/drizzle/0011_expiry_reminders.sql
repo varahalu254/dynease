@@ -1,0 +1,1 @@
+ALTER TABLE "restaurants" ADD COLUMN "expiry_notified_for" timestamp with time zone;

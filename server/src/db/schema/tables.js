@@ -10,6 +10,7 @@ const {
   integer,
 } = require('drizzle-orm/pg-core');
 
+const { sql } = require('drizzle-orm');
 const { restaurants } = require('./restaurants');
 const { tableStatusEnum } = require('./enums');
 
@@ -39,7 +40,7 @@ const tables = pgTable(
     uniqueIndex('tables_restaurant_code_unique').on(
       table.restaurant_id,
       table.table_code
-    ),
+    ).where(sql`${table.is_deleted} = false`),
     uniqueIndex('tables_qr_token_unique').on(table.qr_token),
     index('tables_restaurant_idx').on(table.restaurant_id),
   ]

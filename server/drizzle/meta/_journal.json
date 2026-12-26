@@ -71,6 +71,27 @@
       "when": 1798279737031,
       "tag": "0009_enable_application_rls",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798300700539,
+      "tag": "0010_service_reliability",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798300800308,
+      "tag": "0011_expiry_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798301031924,
+      "tag": "0012_one_active_waiter",
+      "breakpoints": true
     }
   ]
 }

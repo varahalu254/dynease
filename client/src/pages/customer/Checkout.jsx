@@ -1,3 +1,4 @@
+import { checkoutKey, completeCheckout } from '../../lib/pendingCheckout';
 import React, { useState, useRef } from 'react';
 import { ArrowLeft, Loader2, CheckCircle, Plus, UtensilsCrossed } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -39,15 +40,16 @@ export default function Checkout() {
     setError('');
     setLoading(true);
     try {
-      const idempotencyKey = 'ord_' + Date.now() + '_' + Math.random().toString(36).substring(2, 10);
+      /** @type {import('../../../../shared/api').NewOrder} */
       const body = {
         tableId: session.table.id,
         customerName: name.trim() || 'Guest',
         customerPhone: phone.trim() || undefined,
         items: cart.map(i => ({ menuItemId: i.menuItemId, quantity: i.quantity, size: i.size || undefined })),
-        orderId: latestLiveOrder?.id || undefined,
-        idempotencyKey
+        orderId: latestLiveOrder?.id || undefined
       };
+      const idempotencyKey = checkoutKey(session, body);
+      body.idempotencyKey = idempotencyKey;
 
       const res = await fetch(`${import.meta.env.VITE_API_URL}/public/orders`, {
         method: 'POST',
@@ -61,7 +63,8 @@ export default function Checkout() {
       });
       const data = await res.json();
 
-      if (data.success) {
+      if (data.success && data.data?.order) {
+        completeCheckout(idempotencyKey);
         clearCart();
         addOrderId(data.data.order.id);
         if (phone.trim()) {

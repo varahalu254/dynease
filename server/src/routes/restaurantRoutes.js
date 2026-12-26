@@ -3,6 +3,10 @@ const multer = require('multer');
 const restaurantController = require('../controllers/restaurantController');
 const { protect, restrictTo } = require('../middleware/auth');
 
+const PostgresAdapter = require('../services/PostgresAdapter');
+const { checkSubscription } = require('../middlewares/subscriptionMiddleware');
+const { createOrder } = require('../controllers/publicController');
+
 const router = express.Router();
 const menuImageUpload = multer({
   storage: multer.memoryStorage(),
@@ -10,6 +14,9 @@ const menuImageUpload = multer({
 });
 
 router.use(protect);
+const orderRoles = restrictTo('RESTAURANT_OWNER', 'RESTAURANT_STAFF', 'KITCHEN_STAFF');
+router.get('/orders', orderRoles, restaurantController.getOrders);
+router.patch('/orders/:id/status', orderRoles, restaurantController.updateOrderStatus);
 router.use(restrictTo('RESTAURANT_OWNER', 'RESTAURANT_STAFF'));
 
 // ── Category routes ──
@@ -26,8 +33,10 @@ router.delete('/menu/:id', restaurantController.deleteMenuItem);
 router.patch('/menu/:id/status', restaurantController.toggleMenuItemStatus);
 
 // ── Order routes ──
-router.get('/orders', restaurantController.getOrders);
-router.patch('/orders/:id/status', restaurantController.updateOrderStatus);
+router.post('/orders', async (req, res, next) => {
+  req.tenantRegistry = await PostgresAdapter.getRegistryById(req.user.restaurantId);
+  next();
+}, checkSubscription, createOrder);
 router.patch('/orders/:id/accept', restaurantController.acceptOrder);
 router.patch('/orders/:id/reject', restaurantController.rejectOrder);
 router.patch('/orders/:id/reassign', restrictTo('RESTAURANT_OWNER'), restaurantController.reassignOrder);

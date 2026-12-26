@@ -16,6 +16,8 @@ const {
   order_items
 } = schema;
 
+const { roleFor, restaurantAccess } = require('../utils/accountAccess');
+
 class PostgresAdapter {
   constructor() {
     this.db = db;
@@ -249,14 +251,13 @@ class PostgresAdapter {
   }
 
   async findUserById(userId) {
-    const [row] = await db.select().from(users).where(
-      and(
-        eq(users.id, userId),
-        eq(users.is_deleted, false)
-      )
-    ).limit(1);
-
-    return row ? this.formatUser(row) : null;
+    const [record] = await db.select({ user: users, restaurant: restaurants }).from(users)
+      .leftJoin(restaurants, eq(users.restaurant_id, restaurants.id))
+      .where(and(eq(users.id, userId), eq(users.is_deleted, false))).limit(1);
+    if (!record) return null;
+    const user = this.formatUser(record.user);
+    user.access = user.role === 'SUPER_ADMIN' ? 'full' : restaurantAccess(record.restaurant, user.role);
+    return user;
   }
 
   formatUser(r) {
@@ -269,7 +270,7 @@ class PostgresAdapter {
       email: r.email,
       password: r.password_hash,
       password_hash: r.password_hash,
-      role: r.user_type === 'SYSTEM_ADMIN' ? 'SUPER_ADMIN' : (r.user_type === 'ADMIN' ? 'RESTAURANT_OWNER' : 'RESTAURANT_STAFF'),
+      role: roleFor(r),
       userType: r.user_type,
       phone: r.phone_number,
       isActive: r.user_status === 'ACTIVE' && !r.is_deleted,

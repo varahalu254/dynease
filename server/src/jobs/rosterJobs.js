@@ -1,4 +1,5 @@
 const path = require('path');
+const { runScheduled } = require('./runScheduled');
 const cron = require('node-cron');
 const { db, schema } = require('../db/client');
 const { eq, and } = require('drizzle-orm');
@@ -15,16 +16,8 @@ const initRosterCron = () => {
 
   console.log(`[RosterCron] Initializing daily roster cron schedule: "${cronExpression}" in timezone: "${timezone}"`);
 
-  cron.schedule(cronExpression, async () => {
-    console.log(`[RosterCron] Running daily roster generation for active restaurants at ${new Date().toISOString()}...`);
-    try {
-      await generateDailyRosters();
-    } catch (err) {
-      console.error('[RosterCron] Fatal error during daily roster generation:', err.message);
-    }
-  }, {
-    timezone
-  });
+  cron.schedule(cronExpression, ({ date }) => runScheduled('roster', date, () =>
+    generateDailyRosters(new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(date))), { timezone });
 };
 
 /**
@@ -51,6 +44,7 @@ async function generateDailyRosters(targetDateStr) {
   console.log(`[RosterCron] Found ${activeRestaurants.length} active restaurants.`);
   let createdCount = 0;
   let skippedCount = 0;
+  const failures = [];
 
   for (const restaurant of activeRestaurants) {
     try {
@@ -99,11 +93,13 @@ async function generateDailyRosters(targetDateStr) {
         }
       }
     } catch (restErr) {
+      failures.push(restErr);
       console.error(`[RosterCron] Error processing restaurant ${restaurant.id}:`, restErr.message);
     }
   }
 
   console.log(`[RosterCron] Completed daily roster generation. Created: ${createdCount}, Already existed/skipped: ${skippedCount}`);
+  if (failures.length) throw new AggregateError(failures, 'Roster generation failed');
   return { createdCount, skippedCount, dateStr };
 }
 

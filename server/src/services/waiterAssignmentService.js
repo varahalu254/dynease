@@ -490,7 +490,7 @@ class WaiterAssignmentService {
       const staffRows = await db.select().from(users).where(
         and(
           eq(users.restaurant_id, restaurantId),
-          eq(users.user_type, 'STAFF'),
+          eq(users.user_type, 'STAFF'), eq(users.kitchen_staff, false),
           eq(users.user_status, 'ACTIVE'),
           eq(users.is_deleted, false)
         )
@@ -891,12 +891,17 @@ class WaiterAssignmentService {
   static async assignTableWaiter(restaurantId, tableId, staffId, actorId, options = {}) {
     const { allowOffDutyOverride = true, reason = 'Manager assigned waiter' } = options;
 
-    return await db.transaction(async (tx) => {
+    let notify;
+    const write = async tx => {
+      const [target] = await tx.select({ id: tables.id }).from(tables)
+        .where(and(eq(tables.id, tableId), eq(tables.restaurant_id, restaurantId), eq(tables.is_deleted, false))).for('update');
+      if (!target) throw Object.assign(new Error('Table unavailable.'), { status: 404 });
+
       let staff = null;
       if (staffId) {
         const [foundStaff] = await tx.select().from(users).where(
           and(
-            eq(users.id, staffId),
+            eq(users.id, staffId), eq(users.kitchen_staff, false),
             eq(users.restaurant_id, restaurantId),
             eq(users.user_status, 'ACTIVE'),
             eq(users.is_deleted, false)
@@ -904,7 +909,7 @@ class WaiterAssignmentService {
         ).limit(1);
 
         if (!foundStaff) {
-          throw new Error('Staff member not found, inactive or not belonging to this restaurant.');
+          throw Object.assign(new Error('Staff member unavailable.'), { status: 400 });
         }
         staff = foundStaff;
 
@@ -952,7 +957,7 @@ class WaiterAssignmentService {
         }).returning();
         newAssignment = created;
 
-        this.recordAssignment(staffId);
+
       }
 
       const [tbl] = await tx.update(tables).set({
@@ -997,20 +1002,30 @@ class WaiterAssignmentService {
         primaryWaiterId: staff ? { id: staff.id, _id: staff.id, name: staff.name, email: staff.email, phone: staff.phone_number } : null
       };
 
-      RealtimeService.tableUpdated(restaurantId, formattedTable);
-      if (staffId) {
-        RealtimeService.emit(`waiter_user:${staffId}`, 'table_assigned', formattedTable);
-      }
-      if (previousWaiterId && previousWaiterId !== staffId) {
-        RealtimeService.emit(`waiter_user:${previousWaiterId}`, 'table_reassigned', {
-          ...formattedTable,
-          previousWaiterId,
-          reassignedTo: staff?.name
-        });
-      }
-
+      notify = () => {
+        if (staffId) this.recordAssignment(staffId);
+        RealtimeService.tableUpdated(restaurantId, formattedTable);
+        if (staffId) {
+          RealtimeService.emit(`waiter_user:${staffId}`, 'table_assigned', formattedTable);
+        }
+        if (previousWaiterId && previousWaiterId !== staffId) {
+          RealtimeService.emit(`waiter_user:${previousWaiterId}`, 'table_reassigned', {
+            ...formattedTable,
+            previousWaiterId,
+            reassignedTo: staff?.name
+          });
+        }
+      };
       return newAssignment;
-    });
+    };
+    if (options.tx) {
+      const result = await write(options.tx);
+      options.afterCommit.push(notify);
+      return result;
+    }
+    const result = await db.transaction(write);
+    notify();
+    return result;
   }
 
   /**
@@ -1645,7 +1660,7 @@ class WaiterAssignmentService {
     const staffRows = await db.select().from(users).where(
       and(
         eq(users.restaurant_id, restaurantId),
-        eq(users.user_type, 'STAFF'),
+        eq(users.user_type, 'STAFF'), eq(users.kitchen_staff, false),
         eq(users.is_deleted, false)
       )
     );

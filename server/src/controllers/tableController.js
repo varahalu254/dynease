@@ -245,7 +245,7 @@ exports.createTable = async (req, res, next) => {
     }
 
     // Check subscription plan table limit
-    await SubscriptionService.checkResourceLimit(null, { restaurantId }, 'tables', 1);
+
 
     const qrToken = 'qr_' + crypto.randomBytes(16).toString('hex');
     const domain = req.tenantRegistry?.subdomain || 'app';
@@ -253,25 +253,33 @@ exports.createTable = async (req, res, next) => {
       ? `https://${domain}.dynease.in`
       : `http://${domain}.localhost:5173`;
 
-    const [newTable] = await db.insert(tables).values({
-      restaurant_id: restaurantId,
-      table_code: String(tableNumber).trim(),
-      ...tableSettings(req.body),
-      qr_token: qrToken,
-      table_status: 'ACTIVE',
-      is_deleted: false
-    }).returning();
+    const afterCommit = [];
+    const newTable = await SubscriptionService.withCapacity({ restaurantId }, 'tables', 1, async tx => {
+      const [newTable] = await tx.insert(tables).values({
+        restaurant_id: restaurantId,
+        table_code: String(tableNumber).trim(),
+        ...tableSettings(req.body),
+        qr_token: qrToken,
+        table_status: 'ACTIVE',
+        is_deleted: false
+      }).returning();
+
+      if (primaryWaiterId) {
+        await TableAssignmentService.assignWaiterManually({
+          restaurantId,
+          tableId: newTable.id,
+          staffId: primaryWaiterId,
+          actorId: req.user.id,
+          options: { allowOffDutyOverride: true, tx, afterCommit }
+        });
+
+      }
+      return newTable;
+    });
+    for (const notify of afterCommit) notify();
 
     let primaryWaiterObj = null;
     if (primaryWaiterId) {
-      await TableAssignmentService.assignWaiterManually({
-        restaurantId,
-        tableId: newTable.id,
-        staffId: primaryWaiterId,
-        actorId: req.user.id,
-        options: { allowOffDutyOverride: true }
-      });
-
       const [staff] = await db.select().from(users).where(
         and(eq(users.id, primaryWaiterId), eq(users.restaurant_id, restaurantId))
       ).limit(1);

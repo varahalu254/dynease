@@ -14,18 +14,22 @@ export default function Login() {
   const setupToken = new URLSearchParams(location.hash.slice(1)).get('setup');
   const [notice, setNotice] = useState('');
 
-  // Auto-login if token is passed in URL (Cross-subdomain SSO)
+  const dashboardFor = user => user.access === 'billing' ? '/restaurant/subscription' :
+    ({ SUPER_ADMIN: window.location.hostname.startsWith('admin.') ? '/' : '/admin',
+      RESTAURANT_STAFF: '/waiter', KITCHEN_STAFF: '/kitchen/orders' }[user.role] || '/restaurant');
+
   useEffect(() => {
-    const params = new URLSearchParams(location.search);
-    const token = params.get('token');
-    const role = params.get('role');
-    if (token) {
-      localStorage.setItem('token', token);
-      if (role === 'RESTAURANT_STAFF') navigate('/waiter');
-      else if (role === 'KITCHEN_STAFF') navigate('/kitchen/orders');
-      else navigate('/restaurant');
-    }
-  }, [location, navigate]);
+    const code = new URLSearchParams(window.location.hash.slice(1)).get('handoff');
+    if (!code) return;
+    history.replaceState(history.state, '', window.location.pathname);
+    fetch(import.meta.env.VITE_API_URL + '/auth/handoff', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code })
+    }).then(res => res.json()).then(data => {
+      if (!data.success) throw new Error(data.message);
+      localStorage.setItem('token', data.token);
+      navigate(dashboardFor(data.data.user), { replace: true });
+    }).catch(error => setError(error.message));
+  }, [navigate]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -61,60 +65,17 @@ export default function Login() {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/auth/login`, {
         method: 'POST',
         headers: headers,
-        body: JSON.stringify(formData)
+        body: JSON.stringify({ ...formData, webHandoff: window.location.hostname.endsWith('.dynease.in') || window.location.hostname === 'dynease.in' })
       });
       const data = await res.json();
 
       if (data.success) {
-        const user = data.data.user;
-        const token = data.token;
-        
-        // If it's a super admin
-        if (user.role === 'SUPER_ADMIN') {
-          localStorage.setItem('token', token);
-          if (window.location.hostname.includes('localhost')) {
-            navigate('/admin');
-          } else if (window.location.hostname.startsWith('admin.')) {
-            navigate('/');
-          } else {
-            window.location.href = 'https://admin.dynease.in';
-          }
-          return;
-        }
-
-        // If it's a restaurant owner, waiter, or kitchen staff
-        if (['RESTAURANT_OWNER', 'RESTAURANT_STAFF', 'KITCHEN_STAFF'].includes(user.role) && user.restaurantId) {
-          const expectedSlug = user.restaurantId.slug;
-          const currentHostname = window.location.hostname;
-          const isLocal = currentHostname.includes('localhost') || currentHostname === '127.0.0.1';
-          
-          let isOnCorrectSubdomain = false;
-          if (isLocal) {
-             isOnCorrectSubdomain = currentHostname === `${expectedSlug}.localhost`;
-          } else {
-             isOnCorrectSubdomain = currentHostname === `${expectedSlug}.dynease.in`;
-          }
-
-          let dashboardPath = '/restaurant';
-          if (user.role === 'RESTAURANT_STAFF') dashboardPath = '/waiter';
-          if (user.role === 'KITCHEN_STAFF') dashboardPath = '/kitchen/orders';
-
-          // In local dev on localhost, stay on localhost directly without forcing a subdomain redirect
-          // (which causes Chrome HTTPS-First mode to trigger ERR_SSL_PROTOCOL_ERROR)
-          if (isOnCorrectSubdomain || isLocal) {
-            localStorage.setItem('token', token);
-            navigate(dashboardPath);
-          } else {
-            // In production, redirect to their restaurant subdomain with token
-            const port = window.location.port ? `:${window.location.port}` : '';
-            const domain = 'dynease.in';
-            
-            window.location.href = `https://${expectedSlug}.${domain}${port}/login?token=${token}&role=${user.role}`;
-          }
+        if (data.handoffUrl) {
+          window.location.assign(data.handoffUrl);
         } else {
-           setError('Invalid account type.');
+          localStorage.setItem('token', data.token);
+          navigate(dashboardFor(data.data.user));
         }
-
       } else {
         setError(data.message || 'Login failed');
       }

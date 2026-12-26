@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useRef, useEffect, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { setCookie, getCookie, deleteCookie } from '../utils/cookies';
 
@@ -272,6 +272,11 @@ export function RestaurantProvider({ children }) {
   const [liveOrdersCount, setLiveOrdersCount] = useState(0);
   const [latestLiveOrder, setLatestLiveOrder] = useState(null);
 
+  const [history, setHistory] = useState(null);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const visitKey = session?.qrToken;
+  const activeRequest = useRef(null);
+
   const resetDiningSession = useCallback((tableOrdersKey, cartKeyToClear) => {
     const oKey = tableOrdersKey || myOrdersKey;
     const cKey = cartKeyToClear || cartKey;
@@ -286,6 +291,8 @@ export function RestaurantProvider({ children }) {
       localStorage.removeItem('customerPhone');
       localStorage.removeItem('customerName');
     } catch {}
+    activeRequest.current = null;
+    setHistory(null);
     setMyOrders([]);
     setCart([]);
     setLiveOrdersCount(0);
@@ -293,24 +300,26 @@ export function RestaurantProvider({ children }) {
   }, [myOrdersKey, cartKey]);
 
   const refreshOrders = useCallback(async () => {
-    if (myOrders.length === 0) {
-      setLiveOrdersCount(0);
-      setLatestLiveOrder(null);
-      return [];
-    }
-
+    if (!visitKey) return [];
+    if (activeRequest.current?.key === visitKey) return activeRequest.current.promise;
+    const request = { key: visitKey };
+    activeRequest.current = request;
+    request.promise = (async () => {
     try {
-      const orderIdsQuery = myOrders.join(',');
-      const params = new URLSearchParams();
-      if (orderIdsQuery) params.append('orderIds', orderIdsQuery);
-
-      const url = `${import.meta.env.VITE_API_URL}/public/orders?${params.toString()}`;
+      const url = `${import.meta.env.VITE_API_URL}/public/orders`;
       const res = await fetch(url, { headers: getTenantHeaders(), credentials: 'include' });
       const data = await res.json();
 
+      if (activeRequest.current !== request) return [];
+      if (res.status === 401) {
+        setLiveOrdersCount(0);
+        setLatestLiveOrder(null);
+        setHistory({ key: visitKey, orders: [] });
+      }
       if (data.success && Array.isArray(data.data?.orders)) {
         const fetchedOrders = data.data.orders;
 
+        setHistory({ key: visitKey, orders: fetchedOrders });
         const active = fetchedOrders.filter(o => 
           !['COMPLETED', 'CANCELLED', 'PAID'].includes((o.status || '').toUpperCase())
         );
@@ -323,14 +332,16 @@ export function RestaurantProvider({ children }) {
       console.warn('Could not refresh orders:', e);
     }
     return [];
-  }, [myOrders]);
+    })().finally(() => { if (activeRequest.current === request) activeRequest.current = null; });
+    return request.promise;
+  }, [visitKey]);
 
   // Initial and periodic check for live orders count
   useEffect(() => {
     refreshOrders();
-    const interval = setInterval(refreshOrders, 3000);
-    return () => clearInterval(interval);
-  }, [refreshOrders]);
+    const interval = setInterval(refreshOrders, socketConnected ? 30000 : 5000);
+    return () => { clearInterval(interval); activeRequest.current = null; };
+  }, [refreshOrders, socketConnected, myOrders]);
 
   // Real-time table session synchronization
   const [sessionAlert, setSessionAlert] = useState(null);
@@ -344,6 +355,7 @@ export function RestaurantProvider({ children }) {
       socket = io(socketUrl, { withCredentials: true });
 
       socket.on('connect', () => {
+        setSocketConnected(true);
         socket.emit('customer:join_table', session.table.id);
       });
 
@@ -367,15 +379,17 @@ export function RestaurantProvider({ children }) {
         clearSession();
       });
 
-      socket.on('order_item_updated', () => {
-        refreshOrders();
-      });
+      socket.on('disconnect', () => setSocketConnected(false));
+      for (const event of ['order_item_updated', 'order_updated', 'new_order', 'order_items_added']) {
+        socket.on(event, refreshOrders);
+      }
     } catch (err) {
       // socket.io-client may be imported at top level if ESM
     }
 
     return () => {
       if (socket) socket.disconnect();
+      setSocketConnected(false);
     };
   }, [session?.table?.id, resetDiningSession, clearSession, refreshOrders]);
 
@@ -397,6 +411,8 @@ export function RestaurantProvider({ children }) {
       addOrderId,
       liveOrdersCount,
       setLiveOrdersCount,
+      ordersData: history?.key === visitKey ? history?.orders : undefined,
+      socketConnected,
       latestLiveOrder,
       setLatestLiveOrder,
       refreshOrders,

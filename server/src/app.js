@@ -76,6 +76,13 @@ const tenantResolver = require('./middlewares/tenantResolver');
 app.use(express.static(path.join(__dirname, '../public')));
 
 // Health check route
+app.get('/ready', async (req, res) => {
+  try {
+    const result = await require('./db/client').pool.query('SELECT name, succeeded_at FROM job_runs');
+    return res.status(app.locals.jobsReady ? 200 : 503).json({ ready: Boolean(app.locals.jobsReady), jobs: result.rows });
+  } catch { return res.status(503).json({ ready: false }); }
+});
+
 app.get('/health', (req, res) => {
   res.status(200).json({ success: true, message: 'API is running smoothly.' });
 });

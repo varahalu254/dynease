@@ -525,7 +525,7 @@ class OrderService {
         app_status: 'COMPLETED',
         payment_status: 'PAID',
         updatedat: new Date()
-      }).where(eq(order_details.id, orderId)).returning();
+      }).where(eq(order_details.id, order.id)).returning();
 
       // If lead exists, increment visits
       if (order.lead_id) {

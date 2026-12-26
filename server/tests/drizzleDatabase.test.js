@@ -14,6 +14,21 @@ const RUN_DB_TESTS = process.env.RUN_DB_TESTS === 'true';
 test('Dynease Supabase PostgreSQL + Drizzle ORM Integration Suite',
   { skip: RUN_DB_TESTS ? false : 'Writes data. Set RUN_DB_TESTS=true and point DATABASE_URL at a NON-production database to run.' },
   async (t) => {
+  const suffix = require('node:crypto').randomUUID();
+  const [plan] = await db.insert(schema.plans).values({ name: 'Test-' + suffix }).returning();
+  const [restaurant] = await db.insert(schema.restaurants).values({
+    name: 'Test Cafe', restaurant_name: 'Test Cafe', domain: suffix, plan_id: plan.id
+  }).returning();
+  const [table] = await db.insert(schema.tables).values({
+    restaurant_id: restaurant.id, table_code: 'T1', qr_token: suffix
+  }).returning();
+  const [staff] = await db.insert(schema.users).values({
+    name: 'Waiter', email: suffix + '@example.test', password_hash: 'unused', restaurant_id: restaurant.id, user_type: 'STAFF'
+  }).returning();
+  const [category] = await db.insert(schema.menu_categories).values({ restaurant_id: restaurant.id, category: 'Meals' }).returning();
+  const [item] = await db.insert(schema.menu_categories_items).values({
+    restaurant_id: restaurant.id, category_id: category.id, name: 'Rice', price: '12.50', item_size: 'FULL', menu_item_type: 'VEG'
+  }).returning();
   await t.test('1. Database Connection and Schema verification', async () => {
     const res = await pool.query('SELECT 1 + 1 AS result');
     assert.equal(res.rows[0].result, 2);
@@ -24,14 +39,13 @@ test('Dynease Supabase PostgreSQL + Drizzle ORM Integration Suite',
   });
 
   await t.test('2. Case-insensitive unique restaurant domain & non-deleted constraints', async () => {
-    const [existing] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.is_deleted, false)).limit(1);
+    const existing = restaurant;
     assert.ok(existing, 'Should have an active restaurant');
 
     let duplicateCaught = false;
     try {
       await db.insert(schema.restaurants).values({
-        id: 'dup_test_' + Date.now(),
-        name: 'Duplicate Domain Test',
+        name: 'Duplicate Domain Test', restaurant_name: 'Duplicate Domain Test',
         domain: existing.domain.toUpperCase(),
         plan_id: existing.plan_id,
         restaurant_status: 'ACTIVE',
@@ -46,13 +60,12 @@ test('Dynease Supabase PostgreSQL + Drizzle ORM Integration Suite',
   });
 
   await t.test('3. Table limits & QR Code uniqueness', async () => {
-    const [existingTable] = await db.select().from(schema.tables).where(eq(schema.tables.is_deleted, false)).limit(1);
+    const existingTable = table;
     assert.ok(existingTable, 'Should have existing table');
 
     let qrDuplicateCaught = false;
     try {
       await db.insert(schema.tables).values({
-        id: 'tbl_dup_' + Date.now(),
         restaurant_id: existingTable.restaurant_id,
         table_code: 'T9999',
         qr_token: existingTable.qr_token,
@@ -67,11 +80,7 @@ test('Dynease Supabase PostgreSQL + Drizzle ORM Integration Suite',
   });
 
   await t.test('4. Manual and Dynamic Waiter Assignment lifecycle', async () => {
-    const [restaurant] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.is_deleted, false)).limit(1);
-    const [table] = await db.select().from(schema.tables).where(eq(schema.tables.restaurant_id, restaurant.id)).limit(1);
-    const [staff] = await db.select().from(schema.users).where(eq(schema.users.restaurant_id, restaurant.id)).limit(1);
-
-    if (table && staff) {
+    {
       // Manual assign
       const asgn1 = await TableAssignmentService.assignWaiterManually({
         restaurantId: restaurant.id,
@@ -86,7 +95,6 @@ test('Dynease Supabase PostgreSQL + Drizzle ORM Integration Suite',
       let assignmentConflictCaught = false;
       try {
         await db.insert(schema.tables_assignment).values({
-          id: 'conflict_' + Date.now(),
           restaurant_id: restaurant.id,
           table_id: table.id,
           staff_id: staff.id,
@@ -110,16 +118,7 @@ test('Dynease Supabase PostgreSQL + Drizzle ORM Integration Suite',
   });
 
   await t.test('5. Transactional Order Creation and Server-Side Pricing', async () => {
-    const [restaurant] = await db.select().from(schema.restaurants).where(eq(schema.restaurants.is_deleted, false)).limit(1);
-    const [table] = await db.select().from(schema.tables).where(eq(schema.tables.restaurant_id, restaurant.id)).limit(1);
-    const [item] = await db.select().from(schema.menu_categories_items).where(
-      and(
-        eq(schema.menu_categories_items.restaurant_id, restaurant.id),
-        eq(schema.menu_categories_items.menu_item_status, 'AVAILABLE')
-      )
-    ).limit(1);
-
-    if (table && item) {
+    {
       const idempotencyKey = 'IDEMP-' + Date.now();
       const orderPayload = {
         restaurant_id: restaurant.id,
@@ -151,7 +150,7 @@ test('Dynease Supabase PostgreSQL + Drizzle ORM Integration Suite',
   });
 
   await t.test('6. Restaurant and User Lifecycle Rules & Session Invalidation', async () => {
-    const [user] = await db.select().from(schema.users).where(eq(schema.users.user_status, 'ACTIVE')).limit(1);
+    const user = staff;
     if (user) {
       const initialVersion = user.sessionVersion;
       const updatedUser = await LifecycleService.deactivateUser(user.id);

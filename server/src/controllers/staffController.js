@@ -1,3 +1,4 @@
+const { roleFor } = require('../utils/accountAccess');
 const bcrypt = require('bcrypt');
 const { db, schema } = require('../db/client');
 const { eq, and, sql, desc } = require('drizzle-orm');
@@ -36,7 +37,7 @@ exports.getStaff = async (req, res, next) => {
       name: u.name,
       email: u.email,
       phone: u.phone_number,
-      role: u.user_type === 'ADMIN' ? 'RESTAURANT_OWNER' : 'RESTAURANT_STAFF',
+      role: roleFor(u),
       userType: u.user_type,
       isActive: u.user_status === 'ACTIVE',
       shiftStatus: 'ON_SHIFT',
@@ -82,22 +83,23 @@ exports.createStaff = async (req, res, next) => {
     }
 
     // Check staff account limit
-    await SubscriptionService.checkResourceLimit(null, { restaurantId }, 'staff', 1);
+
 
     const hashedPassword = await bcrypt.hash(password, 12);
     const userType = role === 'RESTAURANT_OWNER' ? 'ADMIN' : 'STAFF';
 
-    const [newStaff] = await db.insert(users).values({
+    const [newStaff] = await SubscriptionService.withCapacity({ restaurantId }, 'staff', 1, tx => tx.insert(users).values({
       name,
       email: cleanEmail,
       phone_number: phone || null,
       password_hash: hashedPassword,
       restaurant_id: restaurantId,
+      kitchen_staff: userType === 'STAFF' && role === 'KITCHEN_STAFF',
       user_type: userType,
       user_status: 'ACTIVE',
       sessionVersion: 0,
       is_deleted: false
-    }).returning();
+    }).returning());
 
     let assigned = [];
     if (req.body.assignedTables && Array.isArray(req.body.assignedTables)) {
@@ -125,7 +127,7 @@ exports.createStaff = async (req, res, next) => {
       name: newStaff.name,
       email: newStaff.email,
       phone: newStaff.phone_number,
-      role: newStaff.user_type === 'ADMIN' ? 'RESTAURANT_OWNER' : 'RESTAURANT_STAFF',
+      role: roleFor(newStaff),
       userType: newStaff.user_type,
       isActive: newStaff.user_status === 'ACTIVE',
       shiftStatus: 'ON_SHIFT',
@@ -164,14 +166,19 @@ exports.updateStaff = async (req, res, next) => {
     if (isActive !== undefined) {
       updateData.user_status = isActive ? 'ACTIVE' : 'INACTIVE';
     }
-    if (password || (isActive !== undefined && updateData.user_status !== user.user_status)) {
+    if (user.user_type === 'STAFF' && req.body.role !== undefined) {
+      updateData.kitchen_staff = req.body.role === 'KITCHEN_STAFF';
+    }
+    if ((updateData.kitchen_staff !== undefined && updateData.kitchen_staff !== user.kitchen_staff) || password || (isActive !== undefined && updateData.user_status !== user.user_status)) {
       updateData.sessionVersion = sql`${users.sessionVersion} + 1`;
     }
     if (password) {
       updateData.password_hash = await bcrypt.hash(password, 12);
     }
 
-    const [updatedUser] = await db.update(users).set(updateData).where(eq(users.id, id)).returning();
+    const [updatedUser] = await SubscriptionService.withCapacity({ restaurantId }, 'staff',
+      isActive && user.user_status !== 'ACTIVE' ? 1 : 0,
+      tx => tx.update(users).set(updateData).where(eq(users.id, id)).returning());
 
     let currentAssigned = [];
     if (req.body.assignedTables !== undefined && Array.isArray(req.body.assignedTables)) {
@@ -229,7 +236,7 @@ exports.updateStaff = async (req, res, next) => {
       name: updatedUser.name,
       email: updatedUser.email,
       phone: updatedUser.phone_number,
-      role: updatedUser.user_type === 'ADMIN' ? 'RESTAURANT_OWNER' : 'RESTAURANT_STAFF',
+      role: roleFor(updatedUser),
       isActive: updatedUser.user_status === 'ACTIVE',
       shiftStatus: req.body.shiftStatus || 'ON_SHIFT',
       availabilityStatus: updatedUser.user_status === 'ACTIVE' ? 'AVAILABLE' : 'OFFLINE',

@@ -4,8 +4,10 @@ const {
   uuid,
   timestamp,
   index,
+  uniqueIndex,
 } = require('drizzle-orm/pg-core');
 
+const { sql } = require('drizzle-orm');
 const { restaurants } = require('./restaurants');
 const { tables } = require('./tables');
 const { users } = require('./users');
@@ -43,6 +45,7 @@ const tables_assignment = pgTable(
       .defaultNow(),
   },
   (table) => [
+    uniqueIndex('tables_assignment_one_active').on(table.table_id).where(sql`${table.assignment_status} = 'ASSIGNED'`),
     index('tables_assignment_restaurant_idx').on(table.restaurant_id),
     index('tables_assignment_table_idx').on(table.table_id),
     index('tables_assignment_staff_idx').on(table.staff_id),

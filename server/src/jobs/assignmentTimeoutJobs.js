@@ -1,3 +1,4 @@
+const { runScheduled } = require('./runScheduled');
 const cron = require('node-cron');
 const { db, schema } = require('../db/client');
 const { eq, and } = require('drizzle-orm');
@@ -9,8 +10,8 @@ const WaiterAssignmentService = require('../services/waiterAssignmentService');
  * and reassigns them or escalates them to managers.
  */
 const initAssignmentTimeoutJobs = () => {
-  cron.schedule('*/1 * * * *', async () => {
-    try {
+  cron.schedule('*/1 * * * *', ({ date }) => runScheduled('assignment', date, async () => {
+    let failed = false;
       const activeRestaurants = await db.select().from(restaurants).where(
         and(
           eq(restaurants.restaurant_status, 'ACTIVE'),
@@ -29,13 +30,12 @@ const initAssignmentTimeoutJobs = () => {
             console.log(`[AssignmentTimeoutJob] Processed ${results.length} timed-out orders in ${restaurant.domain || restaurant.name}`);
           }
         } catch (tenantErr) {
-          // Continue to next restaurant if one encounters an error
+          failed = true;
+          console.error('[AssignmentTimeoutJob]', restaurant.id, tenantErr.message);
         }
       }
-    } catch (err) {
-      console.error('[AssignmentTimeoutJob] Error:', err.message);
-    }
-  });
+    if (failed) throw new Error('Some assignments could not be processed.');
+  }));
 };
 
 module.exports = { initAssignmentTimeoutJobs };

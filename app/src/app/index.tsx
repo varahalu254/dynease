@@ -1,4 +1,4 @@
-import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, TextInput, ActivityIndicator, Alert, Linking } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { useState, useEffect, useCallback } from 'react';
 import { Ionicons } from '@expo/vector-icons';
@@ -50,16 +50,24 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       const response = await loginApi(email, password, targetSubdomain);
+      const tenant = response.data?.user?.restaurantId?.slug || targetSubdomain;
+      if (response.data?.user?.access === 'billing' && tenant) {
+        Alert.alert('Subscription expired', 'Sign in on the restaurant website to renew.', [
+          { text: 'Cancel' },
+          { text: 'Open billing', onPress: () => Linking.openURL(`https://${tenant}.dynease.in/login`) }
+        ]);
+        return;
+      }
       const token = response.token;
       
       if (token) {
         await SecureStore.setItemAsync('token', token);
       }
-      if (targetSubdomain) {
-        await SecureStore.setItemAsync('subdomain', targetSubdomain);
+      if (tenant) {
+        await SecureStore.setItemAsync('subdomain', tenant);
       }
       
-      const restName = response.data?.user?.restaurantId?.name;
+      const restName = response.data?.user?.restaurantId?.restaurant_name || response.data?.user?.restaurantId?.name;
       if (restName) {
         await SecureStore.setItemAsync('restaurantName', restName);
       }

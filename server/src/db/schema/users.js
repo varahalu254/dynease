@@ -22,6 +22,7 @@ const users = pgTable(
     password_hash: varchar('password_hash', { length: 255 }).notNull(),
     restaurant_id: uuid('restaurant_id').references(() => restaurants.id),
     user_type: userTypeEnum('user_type').notNull(),
+    kitchen_staff: boolean('kitchen_staff').notNull().default(false),
     user_status: userStatusEnum('user_status').notNull().default('ACTIVE'),
     sessionVersion: integer('sessionVersion').notNull().default(0),
     is_deleted: boolean('is_deleted').notNull().default(false),

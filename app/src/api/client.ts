@@ -56,12 +56,13 @@ const apiClient = axios.create({
 // Interceptor to add auth token in the future
 apiClient.interceptors.request.use(
   async (config) => {
+    if (config.url === '/auth/login') return config;
     const token = await SecureStore.getItemAsync('token');
     const subdomain = await SecureStore.getItemAsync('subdomain');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
-    if (subdomain) {
+    if (subdomain && !config.headers['x-tenant-subdomain']) {
       config.headers['x-tenant-subdomain'] = subdomain;
     }
     return config;
@@ -74,7 +75,9 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   async (error) => {
-    if (error.response && error.response.status === 401) {
+    if (error.response?.status === 401 && error.config?.url !== '/auth/login' &&
+        error.config?.headers?.Authorization &&
+        error.config.headers.Authorization === `Bearer ${await SecureStore.getItemAsync('token')}`) {
       await SecureStore.deleteItemAsync('token');
       await SecureStore.deleteItemAsync('role');
       await SecureStore.deleteItemAsync('subdomain');

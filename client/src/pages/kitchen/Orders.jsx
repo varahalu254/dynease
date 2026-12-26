@@ -1,14 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { Clock, CheckCircle, ChefHat } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
-const mockOrders = []; // removed mock data so it starts empty in real app
+const ordersUrl = import.meta.env.VITE_API_URL + '/restaurant/orders';
 
 export default function KitchenOrders() {
-  const [orders, setOrders] = useState(mockOrders);
+  const [orders, setOrders] = useState([]);
   const [connected, setConnected] = useState(false);
   const navigate = useNavigate();
+  const [error, setError] = useState('');
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch(ordersUrl + '?type=live', { headers: { Authorization: 'Bearer ' + localStorage.getItem('token') } });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message);
+      setOrders(data.data.orders.map(order => ({ ...order, table: order.tableNumber, time: new Date(order.createdAt),
+        status: ['ORDERED', 'PENDING'].includes(order.status) ? 'NEW' : order.status })));
+      setError('');
+    } catch (err) { setError(err.message); }
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -23,44 +34,23 @@ export default function KitchenOrders() {
       auth: { token },
     });
 
-    socket.on('connect', () => {
-      setConnected(true);
-      try {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        socket.emit('kitchen:join', payload.restaurantId);
-      } catch (err) {
-        console.error("Failed to decode token", err);
-      }
-    });
+    refresh();
+    socket.on('connect', () => { setConnected(true); refresh(); });
+    socket.on('disconnect', () => setConnected(false));
+    for (const event of ['new_order', 'order_updated', 'order_items_added']) socket.on(event, refresh);
+    const fallback = setInterval(() => { if (!socket.connected) refresh(); }, 10000);
+    return () => { clearInterval(fallback); socket.disconnect(); };
+  }, [navigate, refresh]);
 
-    socket.on('disconnect', () => {
-      setConnected(false);
-    });
-
-    socket.on('new_order', (orderPayload) => {
-      setOrders(prev => [
-        {
-          id: orderPayload.orderNumber || orderPayload.id,
-          table: orderPayload.tableNumber,
-          status: orderPayload.status,
-          time: new Date(orderPayload.createdAt),
-          items: orderPayload.items
-        },
-        ...prev
-      ]);
-      try {
-        const audio = new Audio('/notification.mp3');
-        audio.play().catch(e => console.log(e));
-      } catch(e){}
-    });
-
-    return () => {
-      socket.disconnect();
-    };
-  }, [navigate]);
-
-  const moveOrder = (id, newStatus) => {
-    setOrders(orders.map(o => o.id === id ? { ...o, status: newStatus } : o));
+  const moveOrder = async (id, status) => {
+    try {
+      const res = await fetch(`${ordersUrl}/${id}/status`, {
+        method: 'PATCH', headers: { Authorization: 'Bearer ' + localStorage.getItem('token'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status })
+      });
+      if (!res.ok) throw new Error((await res.json()).message);
+      await refresh();
+    } catch (err) { setError(err.message); }
   };
 
   const renderColumn = (status, title, bgColor, icon) => (
@@ -78,7 +68,7 @@ export default function KitchenOrders() {
           <div key={order.id} className={`bg-white rounded-lg shadow-sm border-l-4 ${bgColor} p-3 sm:p-4`}>
             <div className="flex justify-between items-start mb-3">
               <div>
-                <h3 className="font-bold text-base sm:text-lg">{order.id}</h3>
+                <h3 className="font-bold text-base sm:text-lg">{order.orderNumber || order.id}</h3>
                 <span className="text-gray-500 text-xs sm:text-sm">Table {order.table}</span>
               </div>
               <div className="text-right">
@@ -93,7 +83,7 @@ export default function KitchenOrders() {
               {order.items.map((item, idx) => (
                 <div key={idx} className="bg-gray-50 rounded p-2 text-xs sm:text-sm">
                   <div className="font-medium flex justify-between">
-                    <span>{item.qty}x {item.name}</span>
+                    <span>{item.quantity}x {item.itemName || item.name}</span>
                   </div>
                   {(item.note || item.addons) && (
                     <div className="text-gray-500 mt-1 pl-2 border-l-2 border-gray-300">
@@ -145,6 +135,7 @@ export default function KitchenOrders() {
 
   return (
     <div className="min-h-screen md:h-screen bg-gray-100 p-3 sm:p-4 flex flex-col">
+      {error && <p role="alert">{error}</p>}
       <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4 sm:mb-6 bg-white p-4 rounded-xl shadow-sm">
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-gray-800">Kitchen Display System</h1>

@@ -123,7 +123,8 @@ exports.createCategory = async (req, res) => {
           secure_url: uploadResult.secure_url
         };
       } catch (uploadError) {
-        console.error('Cloudinary Upload Error:', uploadError);
+        console.error('Cloudinary Upload Error:', uploadError.message);
+        return res.status(502).json({ success: false, message: 'Image upload failed. Please retry.' });
       }
     }
 
@@ -198,7 +199,8 @@ exports.updateCategory = async (req, res) => {
           secure_url: uploadResult.secure_url
         };
       } catch (uploadError) {
-        console.error('Cloudinary Upload Error:', uploadError);
+        console.error('Cloudinary Upload Error:', uploadError.message);
+        return res.status(502).json({ success: false, message: 'Image upload failed. Please retry.' });
       }
     }
 
@@ -422,7 +424,7 @@ exports.createMenuItem = async (req, res) => {
 
     // Enforce subscription plan menu item limit for the authenticated restaurant
     const effectiveRegistry = req.tenantRegistry?.id === restaurantId ? req.tenantRegistry : { restaurantId };
-    await SubscriptionService.checkResourceLimit(null, effectiveRegistry, 'menuItems', parsedQuantities.length);
+
 
     // Resolve category and enforce tenant isolation
     let catId = categoryId;
@@ -509,7 +511,8 @@ exports.createMenuItem = async (req, res) => {
           secure_url: uploadResult.secure_url
         };
       } catch (uploadError) {
-        console.error('Cloudinary Upload Error:', uploadError);
+        console.error('Cloudinary Upload Error:', uploadError.message);
+        return res.status(502).json({ success: false, message: 'Image upload failed. Please retry.' });
       }
     }
 
@@ -523,52 +526,56 @@ exports.createMenuItem = async (req, res) => {
     }
 
     const baseDisplayOrder = displayOrder !== undefined ? parseInt(displayOrder, 10) || 0 : 0;
-    const createdMenuItems = [];
+    const createdMenuItems = await SubscriptionService.withCapacity(effectiveRegistry, 'menuItems', parsedQuantities.length, async tx => {
+      const rows = [];
 
-    // Create separate menu item for each portion size/quantity
-    for (let i = 0; i < parsedQuantities.length; i++) {
-      const q = parsedQuantities[i];
-      const portionSize = q.size;
-      const portionPrice = q.price;
-      const formattedName = formatItemNameWithSize(name, portionSize);
+      // Create separate menu item for each portion size/quantity
+      for (let i = 0; i < parsedQuantities.length; i++) {
+        const q = parsedQuantities[i];
+        const portionSize = q.size;
+        const portionPrice = q.price;
+        const formattedName = formatItemNameWithSize(name, portionSize);
 
-      const upperSize = portionSize.toUpperCase();
-      const finalSize = validSizes.includes(upperSize) ? upperSize : 'FULL';
+        const upperSize = portionSize.toUpperCase();
+        const finalSize = validSizes.includes(upperSize) ? upperSize : 'FULL';
 
-      const [menuItem] = await db.insert(menu_categories_items).values({
-        restaurant_id: restaurantId,
-        category_id: catId,
-        name: formattedName,
-        description: description?.trim() || '',
-        image,
-        price: portionPrice.toFixed(2),
-        quantities: [{ size: portionSize, price: portionPrice }],
-        menu_item_status: isAvailable !== false ? 'AVAILABLE' : 'UNAVAILABLE',
-        menu_item_type: itemType,
-        item_size: finalSize,
-        rating: ratingVal,
-        display_order: baseDisplayOrder + i
-      }).returning();
+        const [menuItem] = await tx.insert(menu_categories_items).values({
+          restaurant_id: restaurantId,
+          category_id: catId,
+          name: formattedName,
+          description: description?.trim() || '',
+          image,
+          price: portionPrice.toFixed(2),
+          quantities: [{ size: portionSize, price: portionPrice }],
+          menu_item_status: isAvailable !== false ? 'AVAILABLE' : 'UNAVAILABLE',
+          menu_item_type: itemType,
+          item_size: finalSize,
+          rating: ratingVal,
+          display_order: baseDisplayOrder + i
+        }).returning();
 
-      createdMenuItems.push({
-        _id: menuItem.id,
-        id: menuItem.id,
-        restaurantId: menuItem.restaurant_id,
-        category: catName,
-        categoryId: menuItem.category_id,
-        name: menuItem.name,
-        description: menuItem.description,
-        price: parseFloat(menuItem.price),
-        isAvailable: menuItem.menu_item_status === 'AVAILABLE',
-        dietaryPreference: menuItem.menu_item_type === 'VEG' ? 'VEG' : 'NON_VEG',
-        itemSize: menuItem.item_size,
-        displayOrder: menuItem.display_order,
-        rating: menuItem.rating ? parseFloat(menuItem.rating) : null,
-        preparationTime: 15,
-        image,
-        quantities: menuItem.quantities || [{ size: portionSize, price: portionPrice }]
-      });
-    }
+        rows.push({
+          _id: menuItem.id,
+          id: menuItem.id,
+          restaurantId: menuItem.restaurant_id,
+          category: catName,
+          categoryId: menuItem.category_id,
+          name: menuItem.name,
+          description: menuItem.description,
+          price: parseFloat(menuItem.price),
+          isAvailable: menuItem.menu_item_status === 'AVAILABLE',
+          dietaryPreference: menuItem.menu_item_type === 'VEG' ? 'VEG' : 'NON_VEG',
+          itemSize: menuItem.item_size,
+          displayOrder: menuItem.display_order,
+          rating: menuItem.rating ? parseFloat(menuItem.rating) : null,
+          preparationTime: 15,
+          image,
+          quantities: menuItem.quantities || [{ size: portionSize, price: portionPrice }]
+        });
+      }
+
+      return rows;
+    });
 
     RealtimeService.menuUpdated(restaurantId);
 
@@ -627,7 +634,7 @@ exports.updateMenuItem = async (req, res) => {
     if (description !== undefined) updateFields.description = description.trim();
 
     // Parse and handle quantities
-    let extraCreatedItems = [];
+    const extraPortions = [];
     if (req.body.quantities !== undefined) {
       let parsedQuantities = [];
       try {
@@ -658,29 +665,14 @@ exports.updateMenuItem = async (req, res) => {
 
         // If extra quantities were provided in edit, create them as separate items
         if (parsedQuantities.length > 1) {
-          const effectiveRegistry = req.tenantRegistry?.id === restaurantId ? req.tenantRegistry : { restaurantId };
-          await SubscriptionService.checkResourceLimit(null, effectiveRegistry, 'menuItems', parsedQuantities.length - 1);
           for (let i = 1; i < parsedQuantities.length; i++) {
             const extraQ = parsedQuantities[i];
             const extraName = formatItemNameWithSize(targetBaseName, extraQ.size);
             const extraUpper = extraQ.size.toUpperCase();
             const extraFinalSize = validSizes.includes(extraUpper) ? extraUpper : 'FULL';
 
-            const [extraItem] = await db.insert(menu_categories_items).values({
-              restaurant_id: restaurantId,
-              category_id: updateFields.category_id || existingItem.category_id,
-              name: extraName,
-              description: updateFields.description !== undefined ? updateFields.description : existingItem.description,
-              image: updateFields.image || existingItem.image,
-              price: extraQ.price.toFixed(2),
-              quantities: [{ size: extraQ.size, price: extraQ.price }],
-              menu_item_status: updateFields.menu_item_status || existingItem.menu_item_status,
-              menu_item_type: updateFields.menu_item_type || existingItem.menu_item_type,
-              item_size: extraFinalSize,
-              rating: updateFields.rating !== undefined ? updateFields.rating : existingItem.rating,
-              display_order: (existingItem.display_order || 0) + i
-            }).returning();
-            extraCreatedItems.push(extraItem);
+            extraPortions.push({ name: extraName, price: extraQ.price.toFixed(2),
+              quantities: [extraQ], item_size: extraFinalSize });
           }
         }
       }
@@ -740,16 +732,24 @@ exports.updateMenuItem = async (req, res) => {
           secure_url: uploadResult.secure_url
         };
       } catch (uploadError) {
-        console.error('Cloudinary Upload Error:', uploadError);
+        console.error('Cloudinary Upload Error:', uploadError.message);
+        return res.status(502).json({ success: false, message: 'Image upload failed. Please retry.' });
       }
     }
 
-    const [menuItem] = await db.update(menu_categories_items).set(updateFields).where(
-      and(
-        eq(menu_categories_items.id, id),
-        eq(menu_categories_items.restaurant_id, restaurantId)
-      )
-    ).returning();
+    const menuItem = await SubscriptionService.withCapacity({ restaurantId }, 'menuItems', extraPortions.length, async tx => {
+      const [updated] = await tx.update(menu_categories_items).set(updateFields).where(and(
+        eq(menu_categories_items.id, id), eq(menu_categories_items.restaurant_id, restaurantId)
+      )).returning();
+      if (extraPortions.length) {
+        const { restaurant_id, category_id, description, image, menu_item_type, menu_item_status, rating, display_order } = updated;
+        await tx.insert(menu_categories_items).values(extraPortions.map((portion, index) => ({
+          restaurant_id, category_id, description, image, menu_item_type, menu_item_status, rating,
+          display_order: display_order + index + 1, ...portion
+        })));
+      }
+      return updated;
+    });
 
     const [cat] = await db.select().from(menu_categories).where(eq(menu_categories.id, menuItem.category_id)).limit(1);
 
@@ -962,7 +962,7 @@ exports.getOrders = async (req, res) => {
     }
 
     // If caller is STAFF (waiter), check if they have specific table assignments or assigned orders
-    if (req.user.userType === 'STAFF') {
+    if (req.user.role === 'RESTAURANT_STAFF') {
       if (type === 'past') {
         const staffAssignments = await db.select().from(tables_assignment).where(
           and(
@@ -1191,6 +1191,9 @@ exports.updateOrderStatus = async (req, res) => {
     const currentStatus = order.order_status;
     const nextStatus = STATUS_ALIASES[status] || status;
 
+    if (req.user.role === 'KITCHEN_STAFF' && !['PREPARING', 'READY', 'SERVED'].includes(nextStatus)) {
+      return res.status(403).json({ success: false, message: 'Kitchen staff can only update preparation and serving status.' });
+    }
     if (!ORDER_STATUSES.includes(nextStatus)) {
       return res.status(400).json({ success: false, message: `Invalid order status: ${status}.` });
     }

@@ -585,6 +585,9 @@ class OrderService {
           )
         ).limit(1);
 
+        if (existingOrder && existingOrder.visit_id !== visitId) {
+          throw Object.assign(new Error('Order reference already in use.'), { status: 409 });
+        }
         if (existingOrder) {
           const existingItems = await tx.select().from(order_items).where(
             eq(order_items.order_id, existingOrder.id)

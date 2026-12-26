@@ -11,6 +11,9 @@ export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
+  const setupToken = new URLSearchParams(location.hash.slice(1)).get('setup');
+  const [notice, setNotice] = useState('');
+
   // Auto-login if token is passed in URL (Cross-subdomain SSO)
   useEffect(() => {
     const params = new URLSearchParams(location.search);
@@ -30,6 +33,18 @@ export default function Login() {
     setError('');
 
     try {
+      if (setupToken) {
+        const response = await fetch(import.meta.env.VITE_API_URL + '/auth/setup-password', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ token: setupToken, password: formData.password })
+        });
+        const data = await response.json();
+        if (!data.success) { setError(data.message); return; }
+        setFormData({ email: '', password: '' });
+        setNotice('Password saved. Sign in with your new password.');
+        navigate('/login', { replace: true });
+        return;
+      }
       const currentHostname = window.location.hostname;
       let subdomain = '';
       if (currentHostname.includes('localhost') && currentHostname !== 'localhost') {
@@ -120,7 +135,7 @@ export default function Login() {
           </Link>
         </div>
         <h2 className="text-center text-3xl font-extrabold text-gray-900">
-          Sign in to your account
+          {setupToken ? 'Choose your password' : 'Sign in to your account'}
         </h2>
         <p className="mt-2 text-center text-sm text-gray-600">
           Or{' '}
@@ -133,6 +148,7 @@ export default function Login() {
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-white py-8 px-4 shadow-xl shadow-green-100/50 sm:rounded-2xl sm:px-10 border border-gray-100">
           <form className="space-y-6" onSubmit={handleSubmit}>
+            {notice && <p role="status">{notice}</p>}
             {error && (
               <div className="bg-red-50 border-l-4 border-red-500 p-4 rounded-md flex items-center gap-3">
                 <AlertCircle className="text-red-500 h-5 w-5" />
@@ -140,7 +156,7 @@ export default function Login() {
               </div>
             )}
 
-            <div>
+            {!setupToken && <div>
               <label className="block text-sm font-medium text-gray-700">
                 Mobile Number or Email
               </label>
@@ -155,7 +171,7 @@ export default function Login() {
                   placeholder="Enter your registered mobile number"
                 />
               </div>
-            </div>
+            </div>}
 
             <div>
               <label className="block text-sm font-medium text-gray-700">
@@ -163,6 +179,8 @@ export default function Login() {
               </label>
               <div className="mt-1 relative">
                 <input
+                  minLength={setupToken ? 8 : undefined}
+                  autoComplete={setupToken ? "new-password" : "current-password"}
                   name="password"
                   type={showPassword ? 'text' : 'password'}
                   required
@@ -187,7 +205,7 @@ export default function Login() {
                 disabled={loading}
                 className="w-full flex justify-center py-3 px-4 border border-transparent rounded-xl shadow-sm text-sm font-bold text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 transition-all disabled:opacity-50"
               >
-                {loading ? <Loader2 className="animate-spin w-5 h-5" /> : 'Sign in'}
+                {loading ? <Loader2 className="animate-spin w-5 h-5" /> : (setupToken ? 'Save password' : 'Sign in')}
               </button>
             </div>
           </form>

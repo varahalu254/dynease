@@ -30,6 +30,6 @@ const audit_log = pgTable(
     index('audit_log_user_idx').on(table.user_id),
     index('audit_log_created_idx').on(table.createdat),
   ]
-);
+).enableRLS();
 
 module.exports = { audit_log };

@@ -3,7 +3,22 @@ const publicController = require('../controllers/publicController');
 const rateLimit = require('express-rate-limit');
 const { checkSubscription } = require('../middlewares/subscriptionMiddleware');
 
+const { customerSessionAuth } = require('../middlewares/customerSessionAuth');
 const router = express.Router();
+
+// Strict rate limit for service requests (anti-spam)
+const serviceRequestLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000,
+  max: 15,
+  message: { success: false, message: 'Too many service requests. Please wait a moment.' }
+});
+
+// Rate limit for public advertisement inquiries
+const inquiryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { success: false, message: 'Too many inquiries submitted. Please try again later.' }
+});
 
 // Strict rate limit for order creation (anti-spam)
 const orderLimiter = rateLimit({
@@ -36,16 +51,21 @@ router.get('/menu', checkSubscription, publicController.getMenu);
 router.get('/restaurant/:slug/menu', checkSubscription, publicController.getRestaurantMenu);
 
 // Orders - check subscription
-router.post('/orders', orderLimiter, checkSubscription, publicController.createOrder);
+router.post('/orders', orderLimiter, checkSubscription, (req, res, next) => {
+  // Native waiters enter orders on behalf of a table using their staff login.
+  if (req.cookies?.dynease_table_session || req.headers['x-table-session-token'] || !req.headers.authorization?.startsWith('Bearer ')) {
+    return customerSessionAuth(req, res, next);
+  }
+  return require('../middleware/auth').protect(req, res, next);
+}, publicController.createOrder);
 
-// Allow customer to fetch their orders (live + past) by orderIds or tableId
-router.get('/orders', publicController.getCustomerOrders);
+// Only the authenticated dining visit can read its order history.
+router.get('/orders', customerSessionAuth, publicController.getCustomerOrders);
 
-// Allow fetching an existing order even if expired, since customers may need to see their bill
-router.get('/orders/:orderId', publicController.getOrder);
+router.get('/orders/:orderId', customerSessionAuth, publicController.getOrder);
 
 // Customer Service Requests (Call waiter, water, bill, cutlery)
-router.post('/service-requests', checkSubscription, publicController.createServiceRequest);
+router.post('/service-requests', serviceRequestLimiter, checkSubscription, customerSessionAuth, publicController.createServiceRequest);
 
 // Public active subscription plans
 router.get('/plans', (req, res) => {
@@ -54,7 +74,7 @@ router.get('/plans', (req, res) => {
 });
 
 // Advertisement Inquiry
-router.post('/advertise', publicController.createAdInquiry);
+router.post('/advertise', inquiryLimiter, publicController.createAdInquiry);
 
 // Public Menu Banners / Ads
 router.get('/banners', publicController.getBanners);

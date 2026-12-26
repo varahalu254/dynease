@@ -63,7 +63,7 @@ const order_details = pgTable(
       .on(table.table_id)
       .where(sql`${table.order_status} NOT IN ('COMPLETED', 'CANCELLED')`),
   ]
-);
+).enableRLS();
 
 const customer_orders = pgTable(
   'customer_orders',
@@ -95,7 +95,7 @@ const customer_orders = pgTable(
       table.idempotency_key
     ),
   ]
-);
+).enableRLS();
 
 const order_items = pgTable(
   'order_items',
@@ -133,6 +133,6 @@ const order_items = pgTable(
     index('order_items_visit_idx').on(table.visit_id),
     index('order_items_menu_item_idx').on(table.menu_item_id),
   ]
-);
+).enableRLS();
 
 module.exports = { order_details, customer_orders, order_items };

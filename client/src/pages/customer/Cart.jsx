@@ -82,7 +82,7 @@ export default function Cart() {
       const res = await fetch(`${import.meta.env.VITE_API_URL}/public/orders`, {
         method: 'POST',
         headers: {
-          ...getTenantHeaders(),
+          ...getTenantHeaders({ 'X-Tenant-Subdomain': session.restaurant.slug }),
           'Content-Type': 'application/json',
           'Idempotency-Key': idempotencyKey
         },

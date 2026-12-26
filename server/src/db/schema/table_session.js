@@ -51,6 +51,6 @@ const table_session = pgTable(
       .on(table.table_id)
       .where(sql`${table.session_status} = 'ACTIVE'`),
   ]
-);
+).enableRLS();
 
 module.exports = { table_session };

@@ -84,7 +84,7 @@ export default function RegisterRestaurant() {
               Status: Pending Approval
             </div>
             <p className="text-sm text-gray-500 mb-8">
-              You will receive a WhatsApp notification with your login details once your restaurant is approved.
+              You will receive a WhatsApp notification with a password setup link once your restaurant is approved.
             </p>
             <Link to="/" className="inline-block bg-green-600 hover:bg-green-700 text-white font-bold py-3 px-8 rounded-lg transition-colors">
               Return to Home

@@ -34,7 +34,7 @@ export default function ServiceRequestModal({ isOpen, onClose }) {
       setSuccessMsg('');
 
       const tableId = session.table.tableId || session.table.id;
-      const headers = getTenantHeaders();
+      const headers = getTenantHeaders({ 'X-Tenant-Subdomain': session.restaurant.slug });
 
       const res = await fetch(`${import.meta.env.VITE_API_URL}/public/service-requests`, {
         method: 'POST',

@@ -4,7 +4,6 @@ const restaurantController = require('../controllers/restaurantController');
 const { protect, restrictTo } = require('../middleware/auth');
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
 const menuImageUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 1024 * 1024 }
@@ -15,8 +14,8 @@ router.use(restrictTo('RESTAURANT_OWNER', 'RESTAURANT_STAFF'));
 
 // ── Category routes ──
 router.get('/categories', restaurantController.getCategories);
-router.post('/categories', upload.single('image'), restaurantController.createCategory);
-router.put('/categories/:id', upload.single('image'), restaurantController.updateCategory);
+router.post('/categories', menuImageUpload.single('image'), restaurantController.createCategory);
+router.put('/categories/:id', menuImageUpload.single('image'), restaurantController.updateCategory);
 router.delete('/categories/:id', restaurantController.deleteCategory);
 
 // ── Menu item routes ──

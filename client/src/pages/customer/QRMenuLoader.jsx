@@ -10,7 +10,7 @@ import {
   User,
   ArrowRight
 } from 'lucide-react';
-import { useRestaurant, getTenantHeaders } from '../../context/RestaurantContext';
+import { useRestaurant, getTenantHeaders, getSubdomainSlug } from '../../context/RestaurantContext';
 
 export default function QRMenuLoader() {
   const { qrToken } = useParams();
@@ -162,7 +162,7 @@ export default function QRMenuLoader() {
         saveSession(data.data.restaurant, data.data.table, data.data.visitId);
         setStep('success');
         setTimeout(() => {
-          navigate('/', { replace: true });
+          navigate(getSubdomainSlug() ? '/' : '/r/' + encodeURIComponent(data.data.restaurant.slug), { replace: true });
         }, 1600);
       } else {
         setFormError(data.message || 'Failed to allocate table. Please try again.');

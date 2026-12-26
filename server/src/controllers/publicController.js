@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const { db, schema } = require('../db/client');
-const { eq, and, or, sql, desc, inArray, isNull } = require('drizzle-orm');
+const { eq, and, or, sql, desc, isNull } = require('drizzle-orm');
 const {
   restaurants,
   tables,
@@ -9,7 +9,6 @@ const {
   order_details,
   customer_orders,
   order_items,
-  leads,
   service_requests,
   ads,
   audit_log,
@@ -613,12 +612,10 @@ exports.createOrder = async (req, res, next) => {
     }));
 
     // ── Check if active customer visit session exists (via middleware or cookie) ──
-    let customerSession = req.customerSession;
-    if (!customerSession) {
-      const rawToken = req.cookies?.dynease_table_session || req.headers['x-table-session-token'];
-      if (rawToken) {
-        customerSession = await CustomerSessionService.findActiveSession(rawToken);
-      }
+    const customerSession = req.customerSession;
+    if (customerSession ? customerSession.tableId !== table.id :
+        !req.user || req.user.restaurantId !== restaurantId || req.tenantRegistry?.id !== restaurantId) {
+      return res.status(403).json({ success: false, message: 'This table is outside your current session.' });
     }
 
     if (customerSession && customerSession.visit) {
@@ -871,238 +868,100 @@ exports.createOrder = async (req, res, next) => {
 
 /**
  * GET /api/public/orders
- * Fetch customer orders by orderIds and/or tableId and/or phone
+ * Fetch orders for the verified dining visit
  */
 exports.getCustomerOrders = async (req, res, next) => {
   try {
-    const { orderIds, tableId, phone } = req.query;
-    const conditions = [];
-
-    const rawIds = orderIds
-      ? (Array.isArray(orderIds) ? orderIds : String(orderIds).split(','))
-          .map(s => String(s).trim())
-          .filter(id => UUID_RE.test(id))
-      : [];
-
-    if (rawIds.length > 0) {
-      conditions.push(inArray(order_details.id, rawIds));
-    }
-
-    if (tableId && UUID_RE.test(String(tableId).trim())) {
-      conditions.push(
-        and(
-          eq(order_details.table_id, String(tableId).trim()),
-          sql`${order_details.order_status} NOT IN ('COMPLETED', 'CANCELLED', 'PAID')`
-        )
-      );
-    }
-
-    let leadPhoneMap = new Map();
-    if (phone) {
-      const trimmedPhone = String(phone).trim();
-      const digitsOnly = trimmedPhone.replace(/\D/g, '');
-      const last10 = digitsOnly.slice(-10);
-
-      const phoneConditions = [
-        eq(order_details.customer_phone, trimmedPhone)
-      ];
-
-      if (digitsOnly && digitsOnly !== trimmedPhone) {
-        phoneConditions.push(eq(order_details.customer_phone, digitsOnly));
-      }
-
-      if (last10 && last10.length >= 7) {
-        phoneConditions.push(
-          sql`RIGHT(REGEXP_REPLACE(COALESCE(${order_details.customer_phone}, ''), '[^0-9]', '', 'g'), 10) = ${last10}`
-        );
-      }
-
-      const leadConditions = [eq(leads.number, trimmedPhone)];
-      if (digitsOnly && digitsOnly !== trimmedPhone) {
-        leadConditions.push(eq(leads.number, digitsOnly));
-      }
-      if (last10 && last10.length >= 7) {
-        leadConditions.push(
-          sql`RIGHT(REGEXP_REPLACE(COALESCE(${leads.number}, ''), '[^0-9]', '', 'g'), 10) = ${last10}`
-        );
-      }
-
-      const matchingLeads = await db.select({ id: leads.id, number: leads.number }).from(leads).where(
-        or(...leadConditions)
-      );
-
-      if (matchingLeads.length > 0) {
-        matchingLeads.forEach(l => leadPhoneMap.set(l.id, l.number));
-        phoneConditions.push(inArray(order_details.lead_id, matchingLeads.map(l => l.id)));
-      }
-
-      conditions.push(or(...phoneConditions));
-    }
-
-    // Also check if rawIds contains any customer_orders IDs
-    let custOrders = [];
-    if (rawIds.length > 0) {
-      custOrders = await db.select().from(customer_orders).where(
-        inArray(customer_orders.id, rawIds)
-      );
-    }
-
-    if (conditions.length === 0 && custOrders.length === 0) {
-      return res.status(200).json({ success: true, data: { orders: [] } });
-    }
-
-    let orders = [];
-    if (conditions.length > 0) {
-      orders = await db.select().from(order_details)
-        .where(or(...conditions))
-        .orderBy(desc(order_details.date))
-        .limit(100);
-    }
-
+    const visit = req.customerSession?.visit;
+    if (!visit) return res.status(200).json({ success: true, data: { orders: [] } });
     const formattedOrders = [];
-    const seenOrderIds = new Set();
 
-    // 1. Process individual customer_orders if any were explicitly queried
-    for (const co of custOrders) {
-      if (seenOrderIds.has(co.id)) continue;
-      seenOrderIds.add(co.id);
+    const ord = visit;
+    const childCustOrders = await db.select().from(customer_orders).where(
+      eq(customer_orders.visit_id, ord.id)
+    ).orderBy(desc(customer_orders.createdat));
 
-      const items = await db.select().from(order_items).where(
-        eq(order_items.order_id, co.id)
-      );
-
-      const [visit] = await db.select().from(order_details).where(
-        eq(order_details.id, co.visit_id)
-      ).limit(1);
-
-      const [tbl] = visit?.table_id ? await db.select().from(tables).where(eq(tables.id, visit.table_id)).limit(1) : [null];
-
-      formattedOrders.push({
-        id: co.id,
-        _id: co.id,
-        orderNumber: co.order_number || `ORD-${co.id.slice(0, 8).toUpperCase()}`,
-        visitId: co.visit_id,
-        restaurantId: co.restaurant_id,
-        tableId: visit?.table_id,
-        tableNumber: tbl?.table_code || 'Table',
-        customerName: visit?.customer_name || 'Guest',
-        customerPhone: visit?.customer_phone || (visit?.lead_id ? leadPhoneMap.get(visit.lead_id) : null) || (phone ? String(phone).trim() : null),
-        items: items.map(oi => ({
-          id: oi.id,
-          itemName: oi.item_name,
-          unitPrice: parseFloat(oi.unit_price),
-          quantity: oi.quantity,
-          requestedQuantity: oi.requested_quantity || oi.quantity,
-          acceptedQuantity: oi.accepted_quantity !== null && oi.accepted_quantity !== undefined ? oi.accepted_quantity : oi.quantity,
-          total: parseFloat(oi.total),
-          subtotal: parseFloat(oi.total),
-          size: oi.customizations || null,
-          status: oi.item_status || 'PENDING'
-        })),
-        subtotal: parseFloat(co.subtotal || 0),
-        taxPercent: 0,
-        taxAmount: 0,
-        discount: 0,
-        total: parseFloat(co.subtotal || 0),
-        status: (visit?.order_status === 'COMPLETED' || co.order_status === 'COMPLETED') ? 'COMPLETED' : (visit?.order_status === 'CANCELLED' || co.order_status === 'CANCELLED') ? 'CANCELLED' : (visit?.order_status === 'SERVED' || co.order_status === 'SERVED') ? 'SERVED' : (co.order_status || visit?.order_status),
-        paymentStatus: visit?.payment_status || 'PENDING',
-        createdAt: co.createdat,
-        updatedAt: co.updatedat
-      });
-    }
-
-    // 2. Process visit-level orders
-    for (const ord of orders) {
-      const childCustOrders = await db.select().from(customer_orders).where(
-        eq(customer_orders.visit_id, ord.id)
-      ).orderBy(desc(customer_orders.createdat));
-
-      if (childCustOrders.length > 0) {
-        for (const cco of childCustOrders) {
-          if (seenOrderIds.has(cco.id)) continue;
-          seenOrderIds.add(cco.id);
-
-          const items = await db.select().from(order_items).where(
-            eq(order_items.order_id, cco.id)
-          );
-          const [tbl] = ord.table_id ? await db.select().from(tables).where(eq(tables.id, ord.table_id)).limit(1) : [null];
-
-          formattedOrders.push({
-            id: cco.id,
-            _id: cco.id,
-            orderNumber: cco.order_number,
-            visitId: ord.id,
-            restaurantId: ord.restaurant_id,
-            tableId: ord.table_id,
-            tableNumber: tbl?.table_code || 'Table',
-            customerName: ord.customer_name || 'Guest',
-            customerPhone: ord.customer_phone || (ord.lead_id ? leadPhoneMap.get(ord.lead_id) : null) || (phone ? String(phone).trim() : null),
-            items: items.map(oi => ({
-              id: oi.id,
-              itemName: oi.item_name,
-              unitPrice: parseFloat(oi.unit_price),
-              quantity: oi.quantity,
-              requestedQuantity: oi.requested_quantity || oi.quantity,
-              acceptedQuantity: oi.accepted_quantity !== null && oi.accepted_quantity !== undefined ? oi.accepted_quantity : oi.quantity,
-              total: parseFloat(oi.total),
-              subtotal: parseFloat(oi.total),
-              size: oi.customizations || null,
-              status: oi.item_status || 'PENDING'
-            })),
-            subtotal: parseFloat(cco.subtotal || 0),
-            taxPercent: 0,
-            taxAmount: 0,
-            discount: 0,
-            total: parseFloat(cco.subtotal || 0),
-            status: (ord.order_status === 'COMPLETED' || cco.order_status === 'COMPLETED') ? 'COMPLETED' : (ord.order_status === 'CANCELLED' || cco.order_status === 'CANCELLED') ? 'CANCELLED' : (ord.order_status === 'SERVED' || cco.order_status === 'SERVED') ? 'SERVED' : (cco.order_status || ord.order_status),
-            paymentStatus: ord.payment_status || 'PENDING',
-            createdAt: cco.createdat,
-            updatedAt: cco.updatedat
-          });
-        }
-      } else {
-        if (seenOrderIds.has(ord.id)) continue;
-        seenOrderIds.add(ord.id);
+    if (childCustOrders.length > 0) {
+      for (const cco of childCustOrders) {
 
         const items = await db.select().from(order_items).where(
-          or(
-            eq(order_items.visit_id, ord.id),
-            eq(order_items.order_id, ord.id)
-          )
+          eq(order_items.order_id, cco.id)
         );
-
         const [tbl] = ord.table_id ? await db.select().from(tables).where(eq(tables.id, ord.table_id)).limit(1) : [null];
 
         formattedOrders.push({
-          id: ord.id,
-          _id: ord.id,
-          orderNumber: ord.order_number || `ORD-${ord.id.slice(0, 8).toUpperCase()}`,
+          id: cco.id,
+          _id: cco.id,
+          orderNumber: cco.order_number,
           visitId: ord.id,
           restaurantId: ord.restaurant_id,
           tableId: ord.table_id,
           tableNumber: tbl?.table_code || 'Table',
           customerName: ord.customer_name || 'Guest',
-          customerPhone: ord.customer_phone || (ord.lead_id ? leadPhoneMap.get(ord.lead_id) : null) || (phone ? String(phone).trim() : null),
+          customerPhone: ord.customer_phone || null,
           items: items.map(oi => ({
             id: oi.id,
             itemName: oi.item_name,
             unitPrice: parseFloat(oi.unit_price),
             quantity: oi.quantity,
+            requestedQuantity: oi.requested_quantity || oi.quantity,
+            acceptedQuantity: oi.accepted_quantity !== null && oi.accepted_quantity !== undefined ? oi.accepted_quantity : oi.quantity,
             total: parseFloat(oi.total),
             subtotal: parseFloat(oi.total),
-            size: oi.customizations || null
+            size: oi.customizations || null,
+            status: oi.item_status || 'PENDING'
           })),
-          subtotal: parseFloat(ord.total_amount || 0),
+          subtotal: parseFloat(cco.subtotal || 0),
           taxPercent: 0,
-          taxAmount: parseFloat(ord.tax_amount || 0),
-          discount: parseFloat(ord.discount_amount || 0),
-          total: parseFloat(ord.final_amount || ord.total_amount || 0),
-          status: ord.order_status,
+          taxAmount: 0,
+          discount: 0,
+          total: parseFloat(cco.subtotal || 0),
+          status: (ord.order_status === 'COMPLETED' || cco.order_status === 'COMPLETED') ? 'COMPLETED' : (ord.order_status === 'CANCELLED' || cco.order_status === 'CANCELLED') ? 'CANCELLED' : (ord.order_status === 'SERVED' || cco.order_status === 'SERVED') ? 'SERVED' : (cco.order_status || ord.order_status),
           paymentStatus: ord.payment_status || 'PENDING',
-          createdAt: ord.date || ord.createdat,
-          updatedAt: ord.updatedat
+          createdAt: cco.createdat,
+          updatedAt: cco.updatedat
         });
       }
+    } else {
+
+      const items = await db.select().from(order_items).where(
+        or(
+          eq(order_items.visit_id, ord.id),
+          eq(order_items.order_id, ord.id)
+        )
+      );
+
+      const [tbl] = ord.table_id ? await db.select().from(tables).where(eq(tables.id, ord.table_id)).limit(1) : [null];
+
+      formattedOrders.push({
+        id: ord.id,
+        _id: ord.id,
+        orderNumber: ord.order_number || `ORD-${ord.id.slice(0, 8).toUpperCase()}`,
+        visitId: ord.id,
+        restaurantId: ord.restaurant_id,
+        tableId: ord.table_id,
+        tableNumber: tbl?.table_code || 'Table',
+        customerName: ord.customer_name || 'Guest',
+        customerPhone: ord.customer_phone || null,
+        items: items.map(oi => ({
+          id: oi.id,
+          itemName: oi.item_name,
+          unitPrice: parseFloat(oi.unit_price),
+          quantity: oi.quantity,
+          total: parseFloat(oi.total),
+          subtotal: parseFloat(oi.total),
+          size: oi.customizations || null
+        })),
+        subtotal: parseFloat(ord.total_amount || 0),
+        taxPercent: 0,
+        taxAmount: parseFloat(ord.tax_amount || 0),
+        discount: parseFloat(ord.discount_amount || 0),
+        total: parseFloat(ord.final_amount || ord.total_amount || 0),
+        status: ord.order_status,
+        paymentStatus: ord.payment_status || 'PENDING',
+        createdAt: ord.date || ord.createdat,
+        updatedAt: ord.updatedat
+      });
     }
 
     res.status(200).json({
@@ -1127,13 +986,13 @@ exports.getOrder = async (req, res, next) => {
     }
 
     let [order] = await db.select().from(order_details).where(
-      eq(order_details.id, orderId)
+      and(eq(order_details.id, orderId), eq(order_details.id, req.customerSession.visit.id))
     ).limit(1);
 
     let custOrder = null;
     if (!order) {
       const [foundCust] = await db.select().from(customer_orders).where(
-        eq(customer_orders.id, orderId)
+        and(eq(customer_orders.id, orderId), eq(customer_orders.visit_id, req.customerSession.visit.id))
       ).limit(1);
 
       if (foundCust) {
@@ -1200,13 +1059,19 @@ exports.getOrder = async (req, res, next) => {
 exports.createServiceRequest = async (req, res, next) => {
   try {
     const { tableId, type, note } = req.body;
-    if (!tableId) {
-      return res.status(400).json({ success: false, message: 'tableId is required.' });
+    const customerSession = req.customerSession;
+    if (!customerSession || !customerSession.tableId) {
+      return res.status(401).json({ success: false, message: 'Active dining session is required.' });
+    }
+    const targetTableId = tableId || customerSession.tableId;
+    if (targetTableId !== customerSession.tableId) {
+      return res.status(403).json({ success: false, message: 'This table is outside your current session.' });
     }
 
     const [table] = await db.select().from(tables).where(
       and(
-        eq(tables.id, tableId),
+        eq(tables.id, targetTableId),
+        eq(tables.restaurant_id, customerSession.restaurantId),
         eq(tables.table_status, 'ACTIVE'),
         eq(tables.is_deleted, false)
       )

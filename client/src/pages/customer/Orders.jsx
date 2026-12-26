@@ -56,37 +56,18 @@ export default function Orders() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  const initialPhone = localStorage.getItem('customerPhone') || session?.customerPhone || '';
-  const [phoneInput, setPhoneInput] = useState(initialPhone);
-  const [searchedPhone, setSearchedPhone] = useState(initialPhone);
-
-  const getLast10Digits = (val) => (val ? String(val).replace(/\D/g, '').slice(-10) : '');
-
-  // Fetch orders from API - fetch this user's orders by orderIds and/or phone
-  const fetchOrders = useCallback(async (isSilent = false, overridePhone = null) => {
+  const fetchOrders = useCallback(async (isSilent = false) => {
     if (!isSilent) setRefreshing(true);
 
     try {
-      const orderIdsQuery = myOrders.join(',');
-      const phoneToUse = (overridePhone !== null ? overridePhone : (searchedPhone || localStorage.getItem('customerPhone') || session?.customerPhone || '')).trim();
-      const params = new URLSearchParams();
-      if (orderIdsQuery) params.append('orderIds', orderIdsQuery);
-      if (phoneToUse) params.append('phone', phoneToUse);
-
-      // If we have neither order IDs nor phone, customer has no orders yet
-      if (!orderIdsQuery && !phoneToUse) {
-        setOrdersData([]);
-        if (setLiveOrdersCount) setLiveOrdersCount(0);
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-
-      const url = `${import.meta.env.VITE_API_URL}/public/orders?${params.toString()}`;
-      const res = await fetch(url, { headers: getTenantHeaders() });
+      const url = import.meta.env.VITE_API_URL + '/public/orders';
+      const res = await fetch(url, { credentials: 'include', headers: getTenantHeaders() });
       const data = await res.json();
 
-      if (data.success && Array.isArray(data.data?.orders)) {
+      if (res.status === 401) {
+        setOrdersData([]);
+        setLiveOrdersCount(0);
+      } else if (data.success && Array.isArray(data.data?.orders)) {
         const sorted = data.data.orders.sort(
           (a, b) => new Date(b.createdAt) - new Date(a.createdAt)
         );
@@ -106,7 +87,7 @@ export default function Orders() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [myOrders, searchedPhone, session?.customerPhone, setLiveOrdersCount]);
+  }, [setLiveOrdersCount]);
 
   // Initial fetch and polling fallback
   useEffect(() => {
@@ -120,6 +101,7 @@ export default function Orders() {
     const socketUrl = (import.meta.env.VITE_API_URL || '').replace(/\/api$/, '') || undefined;
     const token = localStorage.getItem('token');
     const socket = io(socketUrl, {
+      withCredentials: true,
       transports: ['websocket', 'polling'],
       reconnectionAttempts: 5,
       auth: token ? { token } : {},
@@ -226,38 +208,12 @@ export default function Orders() {
     setTimeout(() => setReorderSuccessMsg(''), 4000);
   };
 
-  // Filter orders - match mobile number (user input) or order IDs
-  const currentSavedPhone = searchedPhone || localStorage.getItem('customerPhone') || session?.customerPhone || '';
-  const target10 = getLast10Digits(currentSavedPhone);
-
   const liveOrders = ordersData.filter(
     o => !['COMPLETED', 'CANCELLED', 'PAID'].includes((o.status || '').toUpperCase())
   );
 
-  const pastOrders = ordersData.filter(o => {
-    const isPast = ['COMPLETED', 'CANCELLED', 'PAID'].includes((o.status || '').toUpperCase());
-    if (!isPast) return false;
-
-    // Match by phone number digits if provided (where mobile number = user input)
-    if (target10) {
-      const orderPhone10 = getLast10Digits(o.customerPhone);
-      if (orderPhone10 && orderPhone10 === target10) return true;
-    }
-    // Also include if order was created on this device in the active session
-    return myOrders.includes(o.id || o._id) || myOrders.includes(o.visitId || o.visit_id);
-  });
-
+  const pastOrders = ordersData.filter(o => ['COMPLETED', 'CANCELLED', 'PAID'].includes((o.status || '').toUpperCase()));
   const displayedOrders = tab === 'LIVE' ? liveOrders : pastOrders;
-
-  const handlePhoneSubmit = (e) => {
-    e?.preventDefault();
-    const trimmed = phoneInput.trim();
-    setSearchedPhone(trimmed);
-    if (trimmed) {
-      try { localStorage.setItem('customerPhone', trimmed); } catch {}
-    }
-    fetchOrders(false, trimmed);
-  };
 
   // Status visual mapping
   const getStatusBadge = (status) => {

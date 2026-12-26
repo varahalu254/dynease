@@ -98,7 +98,13 @@ describe('Supabase PostgreSQL Row Level Security (RLS) & Tenant Isolation Audit 
     const res = await client.query(`SELECT hash FROM drizzle.__drizzle_migrations ORDER BY id;`);
     const hashes = res.rows.map(r => r.hash);
 
-    assert.ok(hashes.includes('0000_married_mulholland_black'), 'Baseline migration present');
-    assert.ok(hashes.includes('0001_enable_rls_and_tenant_policies'), 'RLS migration recorded');
+    const { createHash } = require('node:crypto');
+    const { readFileSync } = require('node:fs');
+    const path = require('node:path');
+    for (const migration of ['0000_initial_setup', '0009_enable_application_rls']) {
+      const contents = readFileSync(path.join(__dirname, '../drizzle', migration + '.sql'));
+      const hash = createHash('sha256').update(contents).digest('hex');
+      assert.ok(hashes.includes(hash), migration + ' recorded');
+    }
   });
 });

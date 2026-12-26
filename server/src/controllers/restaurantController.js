@@ -1992,11 +1992,7 @@ exports.resolveServiceRequest = async (req, res) => {
 
     if (!updated) return res.status(404).json({ success: false, message: 'Request not found' });
 
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`restaurant:${restaurantId}`).emit('service_request_updated', updated);
-      io.to(`waiter:${restaurantId}`).emit('service_request_updated', updated);
-    }
+    RealtimeService.serviceRequestUpdated(restaurantId, updated);
 
     res.status(200).json({ success: true, message: `Service request marked as ${updated.request_status}`, data: { serviceRequest: updated } });
   } catch (error) {

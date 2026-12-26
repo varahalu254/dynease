@@ -2,6 +2,7 @@
 const enums = require('./enums');
 
 const { ads } = require('./ads');
+const { password_setup } = require('./passwordSetup');
 const { users } = require('./users');
 const { restaurants } = require('./restaurants');
 const { plans } = require('./plans');
@@ -20,6 +21,7 @@ const { ads_visibility } = require('./ads_visibility');
 
 module.exports = {
   ...enums,
+  password_setup,
   ads,
   users,
   restaurants,

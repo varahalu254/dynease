@@ -28,6 +28,6 @@ const plans = pgTable(
     deletedat: timestamp('deletedat', { withTimezone: true }),
   },
   (table) => [uniqueIndex('plans_name_unique').on(table.name)]
-);
+).enableRLS();
 
 module.exports = { plans };

@@ -39,6 +39,6 @@ const restaurant_info = pgTable(
     uniqueIndex('restaurant_info_restaurant_idx').on(table.restaurant_id),
     index('restaurant_info_plan_idx').on(table.plan_id),
   ]
-);
+).enableRLS();
 
 module.exports = { restaurant_info };

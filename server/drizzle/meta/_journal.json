@@ -57,6 +57,20 @@
       "when": 1793117588596,
       "tag": "0007_restaurant_ads_visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798279721950,
+      "tag": "0008_visit_access_and_owner_setup",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798279737031,
+      "tag": "0009_enable_application_rls",
+      "breakpoints": true
     }
   ]
 }

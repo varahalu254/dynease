@@ -31,6 +31,6 @@ const ads = pgTable(
     index('ads_status_idx').on(table.ad_status),
     index('ads_display_order_idx').on(table.display_order),
   ]
-);
+).enableRLS();
 
 module.exports = { ads };

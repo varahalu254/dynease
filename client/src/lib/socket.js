@@ -27,7 +27,7 @@ export function getSocket() {
   }
 
   // Keep the handshake token in sync if the user logged in/out in this tab.
-  if (token && socket.auth?.token !== token) {
+  if ((socket.auth?.token || null) !== token) {
     socket.auth = { token };
     socket.disconnect().connect();
   }

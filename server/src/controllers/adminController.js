@@ -5,6 +5,7 @@ const { eq, and, sql, desc, or, notInArray, ne } = require('drizzle-orm');
 const { restaurants, users, plans, ads, order_details, order_items, audit_log, plan_requests } = schema;
 const RestaurantProvisioningService = require('../services/RestaurantProvisioningService');
 const LifecycleService = require('../services/LifecycleService');
+const { sendSetupLink } = require('../services/PasswordSetupService');
 const whatsapp = require('../utils/whatsapp');
 const { getPublicPlans, getPlan, isAdsEnabledForPlan } = require('../config/plans');
 const { uploadToCloudinary } = require('../utils/cloudinary');
@@ -196,6 +197,7 @@ exports.getAllRestaurants = async (req, res, next) => {
         status: r.restaurant_status,
         restaurant_status: r.restaurant_status,
         selectedPlan: planName.toUpperCase(),
+        billingCycle: r.billing_cycle,
         plan_id: effectivePlanId,
         is_plan_overridden: r.is_plan_overridden,
         overriden_plan: r.overriden_plan,
@@ -610,6 +612,7 @@ exports.getPendingRequests = async (req, res, next) => {
         status: 'PENDING_APPROVAL',
         restaurant_status: reqRow.restaurant_status,
         selectedPlan: planName.toUpperCase(),
+        billingCycle: reqRow.billing_cycle,
         plan_id: reqRow.plan_id,
         overriden_plan: reqRow.overriden_plan,
         createdAt: reqRow.createdat,
@@ -648,6 +651,42 @@ exports.approveRequest = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'This restaurant is already approved and active.' });
     }
 
+    const rawSubdomain = (req.body?.subdomain || req.body?.domain || restaurant.domain || '').toString().trim();
+    const finalSubdomain = rawSubdomain
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/(^-|-$)+/g, '');
+
+    if (!finalSubdomain) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid subdomain (letters, numbers, and hyphens only).'
+      });
+    }
+
+    const reservedSubdomains = new Set(['admin', 'api', 'www', 'app', 'mail', 'localhost', 'support', 'help', 'dynease']);
+    if (reservedSubdomains.has(finalSubdomain)) {
+      return res.status(400).json({
+        success: false,
+        message: `"${finalSubdomain}" is a reserved subdomain. Please choose another.`
+      });
+    }
+
+    const [duplicateDomain] = await db.select({ id: restaurants.id }).from(restaurants).where(
+      and(
+        eq(sql`LOWER(${restaurants.domain})`, finalSubdomain),
+        ne(restaurants.id, id),
+        eq(restaurants.is_deleted, false)
+      )
+    ).limit(1);
+
+    if (duplicateDomain) {
+      return res.status(409).json({
+        success: false,
+        message: `Subdomain "${finalSubdomain}.dynease.in" is already in use. Please choose another.`
+      });
+    }
+
     // Resolve plan_id if missing
     let resolvedPlanId = restaurant.plan_id;
     if (!resolvedPlanId) {
@@ -668,6 +707,7 @@ exports.approveRequest = async (req, res, next) => {
     await db.transaction(async (tx) => {
       await tx.update(restaurants).set({
         restaurant_status: 'ACTIVE',
+        domain: finalSubdomain,
         plan_id: resolvedPlanId,
         updatedat: new Date()
       }).where(eq(restaurants.id, id));
@@ -684,6 +724,7 @@ exports.approveRequest = async (req, res, next) => {
         entity_type: 'RESTAURANT',
         entity_id: id,
         details: {
+          subdomain: finalSubdomain,
           approvedAt: new Date(),
           approvedBy: req.user?.email || 'SYSTEM_ADMIN'
         }
@@ -698,24 +739,18 @@ exports.approveRequest = async (req, res, next) => {
       id,
       status: 'ACTIVE',
       name: restaurant.name,
-      domain: restaurant.domain
+      domain: finalSubdomain
     });
 
-    const targetPhone = owner?.phone_number || restaurant.phone_number;
-    if (targetPhone) {
-      try {
-        const loginUrl = `https://${restaurant.domain}.dynease.in/login`;
-        const message = `🎉 Your restaurant has been approved!\n\nRestaurant: ${restaurant.name}\n\nYour restaurant account is now active.\n\nRestaurant URL:\nhttps://${restaurant.domain}.dynease.in\n\nLogin to Dashboard:\n${loginUrl}\n\nYou can now configure your menu, tables, and staff.`;
-        await whatsapp.sendTextMessage(targetPhone, message);
-      } catch (waError) {
-        console.error('Failed to send WhatsApp approval notification:', waError.message);
-      }
-    }
-
+    const delivered = await sendSetupLink({
+      user: owner, domain: finalSubdomain, phone: owner?.phone_number || restaurant.phone_number,
+      message: 'Your restaurant ' + restaurant.name + ' has been approved. You can sign in with your existing password or choose one using the link below.'
+    });
     res.status(200).json({
       success: true,
-      message: 'Restaurant approved successfully in PostgreSQL',
-      data: { registry: { ...restaurant, restaurant_status: 'ACTIVE' } }
+      setupLinkDelivered: delivered,
+      message: delivered ? 'Restaurant approved. Password setup link sent.' : 'Restaurant approved. Password setup link could not be delivered. Use Send setup link to retry.',
+      data: { registry: { ...restaurant, domain: finalSubdomain, restaurant_status: 'ACTIVE' } }
     });
   } catch (error) {
     next(error);
@@ -797,28 +832,13 @@ exports.sendCredentials = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Owner user not found' });
     }
 
-    const tempPassword = 'Welcome' + Math.floor(1000 + Math.random() * 9000) + '!';
-    const hashedPassword = await bcrypt.hash(tempPassword, 12);
-    await db.update(users).set({ password_hash: hashedPassword, updatedat: new Date() }).where(eq(users.id, user.id));
-
-    let waSent = false;
-    const targetPhone = user.phone_number || restaurant.phone_number;
-    if (targetPhone) {
-      try {
-        const loginUrl = `https://${restaurant.domain}.dynease.in/login`;
-        const message = `🎉 Your login credentials have been created/reset!\n\nYou can login at: ${loginUrl}\n\nYour login credentials:\nMobile / Email: ${user.phone_number || user.email}\nPassword: ${tempPassword}`;
-        await whatsapp.sendTextMessage(targetPhone, message);
-        waSent = true;
-      } catch (e) {
-        console.error('WhatsApp message failed to send:', e.message);
-      }
-    }
-
-    res.status(200).json({
-      success: true,
-      message: waSent
-        ? 'Credentials sent to owner successfully via WhatsApp.'
-        : `Password reset successfully. (WhatsApp failed, new password is: ${tempPassword})`
+    const delivered = await sendSetupLink({
+      user, domain: restaurant.domain, phone: user.phone_number || restaurant.phone_number,
+      message: 'A password reset was requested for your Dynease account.'
+    });
+    return res.status(delivered ? 200 : 502).json({
+      success: delivered,
+      message: delivered ? 'Password setup link sent.' : 'Setup link could not be delivered. Check the owner phone number and retry.'
     });
   } catch (error) {
     next(error);

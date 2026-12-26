@@ -1,3 +1,4 @@
+const RealtimeService = require('../services/RealtimeService');
 const crypto = require('crypto');
 const { db, schema } = require('../db/client');
 const { eq, and, sql, desc } = require('drizzle-orm');
@@ -5,6 +6,29 @@ const { tables, tables_assignment, users, restaurants, table_session, order_deta
 const TableAssignmentService = require('../services/TableAssignmentService');
 const WaiterAssignmentService = require('../services/waiterAssignmentService');
 const SubscriptionService = require('../services/SubscriptionService');
+
+function tableSettings(body) {
+  const settings = {};
+  if (body.capacity !== undefined) {
+    const capacity = Number(body.capacity);
+    if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 2147483647) {
+      throw Object.assign(new Error('Capacity must be a positive integer.'), { status: 400 });
+    }
+    settings.capacity = capacity;
+  }
+  for (const [input, column, limit] of [['section', 'section', 100], ['assignmentMode', 'assignment_mode', 30]]) {
+    if (body[input] === undefined) continue;
+    if (typeof body[input] !== 'string' || !body[input].trim() || body[input].trim().length > limit) {
+      throw Object.assign(new Error('Invalid table ' + input), { status: 400 });
+    }
+    settings[column] = body[input].trim();
+  }
+  return settings;
+}
+
+function formatSettings(table) {
+  return { capacity: table.capacity, section: table.section, assignmentMode: table.assignment_mode };
+}
 
 exports.getTables = async (req, res, next) => {
   try {
@@ -87,15 +111,13 @@ exports.getTables = async (req, res, next) => {
         restaurantId: t.restaurant_id,
         tableNumber: t.table_code,
         tableName: `Table ${t.table_code}`,
-        capacity: 4,
-        section: 'Main Area',
+        ...formatSettings(t),
         status: t.table_status,
         table_status: t.table_status,
         isOccupied: occupiedTableIds.has(t.id),
         qrToken: t.qr_token,
         qrCodeUrl: `${baseUrl}/menu/${t.qr_token}`,
         primaryWaiterId: primaryWaiter,
-        assignmentMode: 'HYBRID',
         assignmentStatus: primaryWaiter ? 'ASSIGNED' : 'UNASSIGNED',
         createdAt: t.createdat,
         updatedAt: t.updatedat
@@ -183,8 +205,7 @@ exports.getTable = async (req, res, next) => {
       restaurantId: tableRow.restaurant_id,
       tableNumber: tableRow.table_code,
       tableName: `Table ${tableRow.table_code}`,
-      capacity: 4,
-      section: 'Main Area',
+      ...formatSettings(tableRow),
       status: tableRow.table_status,
       table_status: tableRow.table_status,
       isOccupied,
@@ -204,7 +225,7 @@ exports.getTable = async (req, res, next) => {
 exports.createTable = async (req, res, next) => {
   try {
     const restaurantId = req.user.restaurantId;
-    const { tableNumber, capacity, section, primaryWaiterId, assignmentMode } = req.body;
+    const { tableNumber, primaryWaiterId } = req.body;
 
     if (!tableNumber) {
       return res.status(400).json({ success: false, message: 'Table number is required' });
@@ -235,6 +256,7 @@ exports.createTable = async (req, res, next) => {
     const [newTable] = await db.insert(tables).values({
       restaurant_id: restaurantId,
       table_code: String(tableNumber).trim(),
+      ...tableSettings(req.body),
       qr_token: qrToken,
       table_status: 'ACTIVE',
       is_deleted: false
@@ -275,10 +297,8 @@ exports.createTable = async (req, res, next) => {
       restaurantId: newTable.restaurant_id,
       tableNumber: newTable.table_code,
       tableName: `Table ${newTable.table_code}`,
-      capacity: capacity || 4,
-      section: section || 'Main Area',
+      ...formatSettings(newTable),
       primaryWaiterId: primaryWaiterObj,
-      assignmentMode: assignmentMode || 'HYBRID',
       assignmentStatus: primaryWaiterObj ? 'ASSIGNED' : 'UNASSIGNED',
       status: newTable.table_status,
       qrToken: newTable.qr_token,
@@ -309,7 +329,7 @@ exports.updateTable = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Table not found' });
     }
 
-    const updateData = { updatedat: new Date() };
+    const updateData = { ...tableSettings(req.body), updatedat: new Date() };
     if (tableNumber) updateData.table_code = String(tableNumber).trim();
     if (status && (status === 'ACTIVE' || status === 'INACTIVE')) updateData.table_status = status;
 
@@ -384,17 +404,14 @@ exports.updateTable = async (req, res, next) => {
       restaurantId: updatedTable.restaurant_id,
       tableNumber: updatedTable.table_code,
       tableName: `Table ${updatedTable.table_code}`,
+      ...formatSettings(updatedTable),
       status: updatedTable.table_status,
       qrToken: updatedTable.qr_token,
       qrCodeUrl: `${baseUrl}/menu/${updatedTable.qr_token}`,
       primaryWaiterId: primaryWaiterObj
     };
 
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`restaurant:${restaurantId}`).emit('table_updated', formattedTable);
-      io.to(`waiter:${restaurantId}`).emit('table_updated', formattedTable);
-    }
+    RealtimeService.tableUpdated(restaurantId, formattedTable);
 
     res.status(200).json({ success: true, data: { table: formattedTable } });
   } catch (error) {

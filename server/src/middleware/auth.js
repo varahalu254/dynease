@@ -16,7 +16,7 @@ const protect = async (req, res, next) => {
     // Verify token
     let decoded;
     try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET || 'fallback_secret_do_not_use_in_prod');
+      decoded = jwt.verify(token, require('../utils/jwt').jwtSecret);
     } catch (tokenError) {
       console.error('[Auth] Token verification failed:', tokenError.message);
       return res.status(401).json({ success: false, message: 'Invalid token or token expired.', error: tokenError.message });
@@ -40,7 +40,7 @@ const protect = async (req, res, next) => {
     }
 
     // Check session version if present in token
-    if (decoded.sessionVersion !== undefined && currentUser.sessionVersion !== undefined && decoded.sessionVersion !== currentUser.sessionVersion) {
+    if (decoded.sessionVersion !== currentUser.sessionVersion) {
       return res.status(401).json({ success: false, message: 'Session expired. Please log in again.' });
     }
 

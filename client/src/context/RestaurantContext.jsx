@@ -47,7 +47,7 @@ export function RestaurantProvider({ children }) {
   // Session: resolved after QR scan (persisted in sessionStorage and localStorage fallback)
   const [session, setSession] = useState(() => {
     try {
-      const raw = sessionStorage.getItem(`dynease-session:${slug}`) || localStorage.getItem(`dynease-session:${slug}`);
+      const raw = sessionStorage.getItem(`dynease-session:${slug || 'main'}`) || localStorage.getItem(`dynease-session:${slug || 'main'}`);
       return raw ? JSON.parse(raw) : null;
     } catch { return null; }
   });
@@ -116,16 +116,14 @@ export function RestaurantProvider({ children }) {
     const newSession = { restaurant: restaurantData, table: tableData, qrToken };
     setSession(newSession);
     try {
-      sessionStorage.setItem(`dynease-session:${restaurantData.slug}`, JSON.stringify(newSession));
-      localStorage.setItem(`dynease-session:${restaurantData.slug}`, JSON.stringify(newSession));
+      sessionStorage.setItem(`dynease-session:${getSubdomainSlug() || 'main'}`, JSON.stringify(newSession));
+      localStorage.setItem(`dynease-session:${getSubdomainSlug() || 'main'}`, JSON.stringify(newSession));
     } catch {}
   }, []);
 
   const clearSession = useCallback(() => {
-    if (slug) {
-      sessionStorage.removeItem(`dynease-session:${slug}`);
-      localStorage.removeItem(`dynease-session:${slug}`);
-    }
+    sessionStorage.removeItem(`dynease-session:${slug || 'main'}`);
+    localStorage.removeItem(`dynease-session:${slug || 'main'}`);
     setSession(null);
     setCart([]);
   }, [slug]);

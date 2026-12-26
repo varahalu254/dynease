@@ -32,7 +32,7 @@ const shifts = pgTable(
       .defaultNow(),
   },
   (table) => [index('shifts_restaurant_idx').on(table.restaurant_id)]
-);
+).enableRLS();
 
 const rosters = pgTable(
   'rosters',
@@ -59,6 +59,6 @@ const rosters = pgTable(
     index('rosters_restaurant_idx').on(table.restaurant_id),
     index('rosters_shift_idx').on(table.shift_id),
   ]
-);
+).enableRLS();
 
 module.exports = { shifts, rosters };

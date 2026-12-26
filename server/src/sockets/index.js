@@ -1,4 +1,6 @@
 const jwt = require('jsonwebtoken');
+const { jwtSecret } = require('../utils/jwt');
+const CustomerSessionService = require('../services/CustomerSessionService');
 const PostgresAdapter = require('../services/PostgresAdapter');
 
 /**
@@ -8,7 +10,7 @@ const PostgresAdapter = require('../services/PostgresAdapter');
  * tell us which restaurant it belongs to. We therefore authenticate the socket
  * here and derive every privileged room from the *server side* user record.
  * Anonymous connections (customers) are still allowed and may only join the
- * `order:<id>` / `table:<id>` rooms using explicit ids.
+ * `order:<id>` / `table:<id>` rooms after proving ownership of the dining visit.
  *
  * Rooms:
  *   restaurant:<restaurantId>   restaurant admin dashboards
@@ -21,8 +23,7 @@ const PostgresAdapter = require('../services/PostgresAdapter');
  *   admin:system                all system admins
  */
 module.exports = (io) => {
-  // Authenticate every connection when a token is supplied. Never reject —
-  // customers connect anonymously — but only trusted sockets get a user.
+  // Staff authenticate with a JWT. Diners prove their visit when joining a room.
   io.use(async (socket, next) => {
     try {
       const token =
@@ -33,16 +34,19 @@ module.exports = (io) => {
       if (token) {
         const decoded = jwt.verify(
           token,
-          process.env.JWT_SECRET || 'fallback_secret_do_not_use_in_prod'
+          jwtSecret
         );
         if (decoded?.id) {
           const user = await PostgresAdapter.findUserById(decoded.id);
-          if (user) socket.data.user = user;
+          if (!user?.isActive || user.sessionVersion !== decoded.sessionVersion) {
+            return next(new Error('Session expired'));
+          }
+          socket.data.user = user;
+          socket.data.expiresAt = decoded.exp * 1000;
         }
       }
     } catch (err) {
-      // Invalid/expired token → treat as anonymous instead of failing the
-      // connection (the customer experience must never break).
+      return next(new Error('Session expired'));
     }
     next();
   });
@@ -106,14 +110,22 @@ module.exports = (io) => {
       if (isSystemAdmin) socket.join('admin:system');
     });
 
-    // --- Anonymous customer joins ---
-    socket.on('customer:join', (orderId) => {
-      if (orderId) socket.join(`order:${orderId}`);
-    });
-
-    socket.on('customer:join_table', (tableId) => {
-      if (tableId) socket.join(`table:${tableId}`);
-    });
+    const cookie = socket.handshake.headers.cookie || '';
+    const sessionToken = cookie.match(/(?:^|;\s*)dynease_table_session=([0-9a-f]{64})(?:;|$)/)?.[1];
+    const joinCustomerRoom = kind => async id => {
+      if (typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return;
+      try {
+        const active = await CustomerSessionService.findActiveSession(sessionToken);
+        if (!active) return;
+        if (kind === 'table' && active.tableId !== id) return;
+        if (kind === 'order' && !await CustomerSessionService.ownsOrder(active.visit.id, id)) return;
+        socket.data.visitId = active.visit.id;
+        socket.data.sessionToken = sessionToken;
+        await socket.join(kind + ':' + id);
+      } catch { socket.disconnect(true); }
+    };
+    socket.on('customer:join', joinCustomerRoom('order'));
+    socket.on('customer:join_table', joinCustomerRoom('table'));
 
     socket.on('disconnect', () => {
       // no-op

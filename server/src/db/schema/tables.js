@@ -7,6 +7,7 @@ const {
   timestamp,
   index,
   uniqueIndex,
+  integer,
 } = require('drizzle-orm/pg-core');
 
 const { restaurants } = require('./restaurants');
@@ -20,6 +21,9 @@ const tables = pgTable(
       .notNull()
       .references(() => restaurants.id),
     table_code: varchar('table_code', { length: 100 }).notNull(),
+    capacity: integer('capacity').notNull().default(4),
+    section: varchar('section', { length: 100 }).notNull().default('Main Area'),
+    assignment_mode: varchar('assignment_mode', { length: 30 }).notNull().default('HYBRID'),
     qr_token: varchar('qr_token', { length: 255 }).notNull(),
     table_status: tableStatusEnum('table_status').notNull().default('ACTIVE'),
     is_deleted: boolean('is_deleted').notNull().default(false),
@@ -39,6 +43,6 @@ const tables = pgTable(
     uniqueIndex('tables_qr_token_unique').on(table.qr_token),
     index('tables_restaurant_idx').on(table.restaurant_id),
   ]
-);
+).enableRLS();
 
 module.exports = { tables };

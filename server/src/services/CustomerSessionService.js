@@ -199,6 +199,14 @@ class CustomerSessionService {
     });
   }
 
+  async ownsOrder(visitId, orderId) {
+    if (visitId === orderId) return true;
+    if (!orderId) return false;
+    const [order] = await db.select({ id: customer_orders.id }).from(customer_orders)
+      .where(and(eq(customer_orders.id, orderId), eq(customer_orders.visit_id, visitId))).limit(1);
+    return Boolean(order);
+  }
+
   /**
    * Authenticates and resolves an active customer session by raw token.
    * @param {string} rawToken

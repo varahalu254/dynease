@@ -164,6 +164,9 @@ exports.updateStaff = async (req, res, next) => {
     if (isActive !== undefined) {
       updateData.user_status = isActive ? 'ACTIVE' : 'INACTIVE';
     }
+    if (password || (isActive !== undefined && updateData.user_status !== user.user_status)) {
+      updateData.sessionVersion = sql`${users.sessionVersion} + 1`;
+    }
     if (password) {
       updateData.password_hash = await bcrypt.hash(password, 12);
     }
@@ -236,17 +239,14 @@ exports.updateStaff = async (req, res, next) => {
     };
 
     // Emit waiter status update if waiter availability changed
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`restaurant:${restaurantId}`).emit('waiter_status_updated', {
+    RealtimeService.waiterStatusUpdated(restaurantId, {
         waiterId: updatedUser.id,
         name: updatedUser.name,
         shiftStatus: formattedStaff.shiftStatus,
         availabilityStatus: formattedStaff.availabilityStatus,
         acceptingOrders: formattedStaff.acceptingOrders,
         workloadCapacity: formattedStaff.workloadCapacity
-      });
-    }
+    });
 
     RealtimeService.staffUpdated(restaurantId);
 

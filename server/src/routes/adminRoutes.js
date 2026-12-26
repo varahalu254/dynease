@@ -1,13 +1,30 @@
 const express = require('express');
 const multer = require('multer');
+const rateLimit = require('express-rate-limit');
 const adminController = require('../controllers/adminController');
 const { protect, restrictTo } = require('../middleware/auth');
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 5 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    if (/^image\/(jpeg|png|webp|gif)$/.test(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(Object.assign(new Error('Only JPEG, PNG, WEBP, or GIF images are allowed.'), { status: 400 }));
+    }
+  }
+});
+
+const inquiryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: { success: false, message: 'Too many inquiries submitted. Please try again later.' }
+});
 
 // Public routes (ad inquiries submission from website)
-router.post('/ad-inquiries', adminController.createAdInquiry);
+router.post('/ad-inquiries', inquiryLimiter, adminController.createAdInquiry);
 
 // Protected system admin routes
 router.use(protect);

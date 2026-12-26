@@ -50,7 +50,7 @@ const menu_categories = pgTable(
     ),
     index('menu_categories_restaurant_idx').on(table.restaurant_id),
   ]
-);
+).enableRLS();
 
 const menu_categories_items = pgTable(
   'menu_categories_items',
@@ -91,6 +91,6 @@ const menu_categories_items = pgTable(
     index('menu_items_restaurant_idx').on(table.restaurant_id),
     index('menu_items_category_idx').on(table.category_id),
   ]
-);
+).enableRLS();
 
 module.exports = { menu_categories, menu_categories_items };

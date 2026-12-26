@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { QrCode, Keyboard, Loader2, Smartphone, Sparkles, CheckCircle2 } from 'lucide-react';
-import { useRestaurant, getTenantHeaders } from '../../context/RestaurantContext';
+import { getTenantHeaders } from '../../context/RestaurantContext';
 
-export default function LandingPage({ onSessionEstablished }) {
+export default function LandingPage() {
   const [activeTab, setActiveTab] = useState('scan'); // 'scan' | 'code'
   const [tableCode, setTableCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
-  const { saveSession } = useRestaurant();
   const navigate = useNavigate();
 
   const handleSubmitCode = async (e) => {
@@ -26,13 +25,7 @@ export default function LandingPage({ onSessionEstablished }) {
       const data = await res.json();
 
       if (data.success) {
-        const { restaurant, table, session } = data.data;
-        saveSession(restaurant, table, session.qrToken);
-        if (onSessionEstablished) {
-          onSessionEstablished();
-        } else {
-          navigate('/', { replace: true });
-        }
+        navigate('/t/' + encodeURIComponent(data.data.session.qrToken), { replace: true });
       } else {
         setErrorMsg(data.message || 'Invalid Table Code.');
       }

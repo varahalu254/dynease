@@ -37,6 +37,6 @@ const users = pgTable(
     index('users_restaurant_idx').on(table.restaurant_id),
     index('users_status_idx').on(table.user_status),
   ]
-);
+).enableRLS();
 
 module.exports = { users };

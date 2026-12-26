@@ -51,8 +51,9 @@ export default function Checkout() {
 
       const res = await fetch(`${import.meta.env.VITE_API_URL}/public/orders`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
-          ...getTenantHeaders(),
+          ...getTenantHeaders({ 'X-Tenant-Subdomain': session.restaurant.slug }),
           'Content-Type': 'application/json',
           'Idempotency-Key': idempotencyKey
         },

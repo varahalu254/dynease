@@ -38,7 +38,7 @@ const service_requests = pgTable(
     index('service_requests_table_idx').on(table.table_id),
     index('service_requests_status_idx').on(table.request_status),
   ]
-);
+).enableRLS();
 
 const assignment_events = pgTable(
   'assignment_events',
@@ -60,6 +60,6 @@ const assignment_events = pgTable(
     index('assignment_events_assignment_idx').on(table.assignment_id),
     index('assignment_events_staff_idx').on(table.staff_id),
   ]
-);
+).enableRLS();
 
 module.exports = { service_requests, assignment_events };

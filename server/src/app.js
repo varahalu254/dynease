@@ -16,8 +16,8 @@ const staffRoutes = require('./routes/staffRoutes');
 
 const app = express();
 
-// Trust reverse proxy for rate limiter (Hostinger uses LiteSpeed/Nginx)
-app.set('trust proxy', true);
+// Configure the actual reverse proxy addresses/CIDRs when deployed behind a proxy.
+app.set('trust proxy', process.env.TRUSTED_PROXY_CIDRS || false);
 
 // Middleware
 app.use(helmet({
@@ -104,6 +104,9 @@ app.use((req, res, next) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    return res.status(413).json({ success: false, message: 'Image exceeds the 1 MB limit.' });
+  }
   const { logError } = require('./utils/logError');
   logError('GlobalErrorHandler', err);
   res.status(err.status || 500).json({

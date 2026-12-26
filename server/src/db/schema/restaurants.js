@@ -31,6 +31,7 @@ const restaurants = pgTable(
     restaurant_status: restaurantStatusEnum('restaurant_status')
       .notNull()
       .default('ACTIVE'),
+    billing_cycle: varchar('billing_cycle', { length: 10 }),
     plan_id: uuid('plan_id').references(() => plans.id),
     is_plan_overridden: boolean('is_plan_overridden')
       .notNull()
@@ -59,6 +60,6 @@ const restaurants = pgTable(
     index('restaurants_status_idx').on(table.restaurant_status),
     index('restaurants_domain_idx').on(table.domain),
   ]
-);
+).enableRLS();
 
 module.exports = { restaurants };

@@ -37,6 +37,6 @@ const leads = pgTable(
     index('leads_restaurant_idx').on(table.restaurant_id),
     index('leads_number_idx').on(table.number),
   ]
-);
+).enableRLS();
 
 module.exports = { leads };

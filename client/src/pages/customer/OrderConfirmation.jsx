@@ -18,7 +18,7 @@ export default function OrderConfirmation() {
     const fetchOrder = async () => {
       try {
         const res = await fetch(`${import.meta.env.VITE_API_URL}/public/orders/${orderId}`, {
-          headers: getTenantHeaders()
+          credentials: 'include', headers: getTenantHeaders()
         });
         const data = await res.json();
         if (cancelled) return;
@@ -41,7 +41,9 @@ export default function OrderConfirmation() {
 
     // Realtime: keep the tracking status in sync with the kitchen.
     const socket = getSocket();
-    if (orderId) socket.emit('customer:join', orderId);
+    const joinOrder = () => socket.emit('customer:join', orderId);
+    socket.on('connect', joinOrder);
+    if (socket.connected) joinOrder();
     const onOrderUpdated = (updated) => {
       const updatedId = (updated?.id || updated?._id)?.toString();
       if (!updatedId || updatedId === String(orderId)) fetchOrder();
@@ -51,6 +53,7 @@ export default function OrderConfirmation() {
 
     return () => {
       cancelled = true;
+      socket.off('connect', joinOrder);
       socket.off('order_updated', onOrderUpdated);
       socket.off('more_items_added', onOrderUpdated);
     };

@@ -40,6 +40,6 @@ const plan_requests = pgTable(
     index('plan_requests_restaurant_idx').on(table.restaurant_id),
     index('plan_requests_status_idx').on(table.status),
   ]
-);
+).enableRLS();
 
 module.exports = { plan_requests };

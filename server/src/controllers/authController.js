@@ -17,6 +17,13 @@ exports.registerRestaurantOwner = async (req, res, next) => {
       });
     }
 
+    const billingCycle = req.body.billingCycle ?? 'monthly';
+    if (!['monthly', 'yearly'].includes(billingCycle)) {
+      return res.status(400).json({ success: false, message: 'Invalid billing cycle.' });
+    }
+    if (!password && !ownerPhone?.trim()) {
+      return res.status(400).json({ success: false, message: 'A phone number is required for password setup.' });
+    }
     const userEmail = (email || `${ownerPhone}@dynease.in`).toLowerCase().trim();
     const cleanPhone = ownerPhone ? ownerPhone.trim() : null;
 
@@ -114,7 +121,7 @@ exports.registerRestaurantOwner = async (req, res, next) => {
     }
 
     // Hash password
-    const rawPassword = password || ('Welcome' + Math.floor(1000 + Math.random() * 9000) + '!');
+    const rawPassword = password || require('node:crypto').randomBytes(32).toString('hex');
     const hashedPassword = await bcrypt.hash(rawPassword, 12);
 
     // Create both records atomically in a single PostgreSQL transaction
@@ -129,6 +136,7 @@ exports.registerRestaurantOwner = async (req, res, next) => {
         phone_number: cleanPhone,
         restaurant_status: 'PENDING',
         plan_id: planId,
+        billing_cycle: billingCycle,
         overriden_plan: requestedPlanName,
         table_allocation_mode: 'MANUAL',
         is_deleted: false
@@ -160,6 +168,7 @@ exports.registerRestaurantOwner = async (req, res, next) => {
           ownerName: newOwner.name,
           email: userEmail,
           phone: cleanPhone,
+          billingCycle,
           requestedPlan: requestedCanonical?.planId || 'STARTER',
           planId
         }
@@ -370,10 +379,10 @@ exports.changePassword = async (req, res, next) => {
       });
     }
 
-    if (!newPassword || newPassword.length < 6) {
+    if (typeof newPassword !== 'string' || newPassword.length < 8 || Buffer.byteLength(newPassword) > 72) {
       return res.status(400).json({
         success: false,
-        message: 'New password must be at least 6 characters long.'
+        message: 'New password must be between 8 characters and 72 bytes.'
       });
     }
 

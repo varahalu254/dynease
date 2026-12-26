@@ -48,6 +48,6 @@ const tables_assignment = pgTable(
     index('tables_assignment_staff_idx').on(table.staff_id),
     index('tables_assignment_status_idx').on(table.assignment_status),
   ]
-);
+).enableRLS();
 
 module.exports = { tables_assignment };

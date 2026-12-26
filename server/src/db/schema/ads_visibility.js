@@ -40,6 +40,6 @@ const ads_visibility = pgTable(
     index('ads_visibility_ads_idx').on(table.ads_id),
     index('ads_visibility_status_idx').on(table.ads_visibility_status),
   ]
-);
+).enableRLS();
 
 module.exports = { ads_visibility };

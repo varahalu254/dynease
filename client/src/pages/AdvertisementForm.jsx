@@ -66,50 +66,17 @@ export default function AdvertisementForm() {
       createdAt: new Date().toISOString()
     };
 
-    // Save to localStorage as immediate offline & hybrid sync fallback
     try {
-      const existingInquiries = JSON.parse(localStorage.getItem('dynease_ad_inquiries') || '[]');
-      localStorage.setItem('dynease_ad_inquiries', JSON.stringify([submissionData, ...existingInquiries]));
-    } catch (storageErr) {
-      console.warn('LocalStorage save failed:', storageErr);
-    }
-
-    try {
-      const apiUrl = import.meta.env.VITE_API_URL || '';
-      let apiSuccess = false;
-
-      // Attempt 1: public route
-      try {
-        const res = await fetch(`${apiUrl}/public/advertise`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(submissionData)
-        });
-        const data = await res.json();
-        if (data.success) apiSuccess = true;
-      } catch (err) {
-        // Fallback to admin route
-      }
-
-      // Attempt 2: admin route fallback if not yet succeeded
-      if (!apiSuccess) {
-        try {
-          const res = await fetch(`${apiUrl}/admin/ad-inquiries`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(submissionData)
-          });
-          const data = await res.json();
-          if (data.success) apiSuccess = true;
-        } catch (err) {
-          console.warn('Backend API submission warning:', err);
-        }
-      }
-
+      const res = await fetch((import.meta.env.VITE_API_URL || '') + '/public/advertise', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(submissionData)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) throw new Error('Submission failed');
       setSubmitted(true);
-    } catch (err) {
-      // Even if network drops, local inquiry is recorded
-      setSubmitted(true);
+    } catch {
+      setError('Your inquiry could not be confirmed. Please try again.');
     } finally {
       setLoading(false);
     }

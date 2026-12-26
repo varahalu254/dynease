@@ -24,9 +24,48 @@ const init = (server) => {
   io = server;
 };
 
-const emit = (room, event, payload) => {
+// Room membership is established at join. Recheck private recipients before
+// delivery because a visit may close or a staff account may change mid-connection.
+async function deliver(socket, room, event, payload, orderId) {
+  if (!socket.connected || !socket.rooms.has(room)) return;
+  if (room.startsWith('table:') || room.startsWith('order:')) {
+    const { visitId, sessionToken } = socket.data;
+    if (event === 'visit_closed' || event === 'allocation_cancelled') {
+      if (visitId !== payload.visitId) return;
+    } else {
+      const active = await require('./CustomerSessionService').findActiveSession(sessionToken);
+      if (!active || active.visit.id !== visitId) {
+        socket.leave(room);
+        return;
+      }
+      if (room.startsWith('table:') && !await require('./CustomerSessionService').ownsOrder(visitId, orderId)) return;
+    }
+  } else {
+    const previous = socket.data.user;
+    const current = previous && await require('./PostgresAdapter').findUserById(previous.id);
+    if (!current?.isActive || socket.data.expiresAt <= Date.now() ||
+        current.sessionVersion !== previous.sessionVersion || current.role !== previous.role ||
+        current.restaurantId !== previous.restaurantId) {
+      socket.disconnect(true);
+      return;
+    }
+  }
+  if (socket.connected) socket.emit(event, payload);
+}
+
+const emit = (room, event, payload, orderId) => {
   if (!io || !room) return;
-  io.to(room).emit(event, payload);
+  if (room.startsWith('menu:')) {
+    io.to(room).emit(event, payload);
+    return;
+  }
+  for (const id of io.sockets.adapter.rooms.get(room) || []) {
+    const socket = io.sockets.sockets.get(id);
+    if (!socket) continue;
+    const previous = socket.data.pendingDelivery || Promise.resolve();
+    socket.data.pendingDelivery = previous.then(() => deliver(socket, room, event, payload, orderId))
+      .catch(() => socket.disconnect(true));
+  }
 };
 
 // Controllers sometimes pass raw DB rows (only `id`) and sometimes UI-shaped
@@ -53,7 +92,7 @@ const orderRooms = (restaurantId, { orderId, tableId } = {}) => {
 const orderCreated = ({ restaurantId, order, orderId, tableId, waiterId }) => {
   if (!io) return;
   const payload = normalizeOrder(order);
-  orderRooms(restaurantId, { orderId, tableId }).forEach((room) => emit(room, 'new_order', payload));
+  orderRooms(restaurantId, { orderId, tableId }).forEach((room) => emit(room, 'new_order', payload, orderId));
   if (waiterId) emit(`waiter_user:${waiterId}`, 'assigned_order', payload);
 };
 
@@ -61,7 +100,7 @@ const orderCreated = ({ restaurantId, order, orderId, tableId, waiterId }) => {
 const orderUpdated = ({ restaurantId, order, orderId, tableId }) => {
   if (!io) return;
   const payload = normalizeOrder(order);
-  orderRooms(restaurantId, { orderId, tableId }).forEach((room) => emit(room, 'order_updated', payload));
+  orderRooms(restaurantId, { orderId, tableId }).forEach((room) => emit(room, 'order_updated', payload, orderId));
 };
 
 /** Additional items were added to an existing order. Intimates waiters and updates kitchen/table. */
@@ -77,8 +116,8 @@ const orderItemsAdded = ({ restaurantId, order, orderId, tableId, waiterId, newI
 
   // Broadcast order_updated and more_items_added to all order rooms
   orderRooms(restaurantId, { orderId, tableId }).forEach((room) => {
-    emit(room, 'order_updated', payload);
-    emit(room, 'more_items_added', payload);
+    emit(room, 'order_updated', payload, orderId);
+    emit(room, 'more_items_added', payload, orderId);
   });
 
   // Direct alert to the specific assigned waiter if set
@@ -179,7 +218,7 @@ const allocationCancelled = ({ restaurantId, tableId, visitId, reason }) => {
 const orderItemUpdated = ({ restaurantId, orderId, visitId, tableId, item }) => {
   if (!io || !restaurantId) return;
   emit(`order:${orderId}`, 'order_item_updated', item);
-  if (tableId) emit(`table:${tableId}`, 'order_item_updated', item);
+  if (tableId) emit(`table:${tableId}`, 'order_item_updated', item, visitId || orderId);
   emit(`kitchen:${restaurantId}`, 'order_item_updated', { orderId, item });
   emit(`waiter:${restaurantId}`, 'order_item_updated', { orderId, item });
 };

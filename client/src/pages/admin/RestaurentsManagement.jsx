@@ -29,6 +29,8 @@ export default function RestaurantsManagement() {
   const [requestActionLoading, setRequestActionLoading] = useState(null);
   const [showRejectModal, setShowRejectModal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
+  const [showApproveModal, setShowApproveModal] = useState(false);
+  const [approveSubdomain, setApproveSubdomain] = useState('');
 
   // Modals state for Restaurant Directory
   const [showAddModal, setShowAddModal] = useState(false);
@@ -199,7 +201,7 @@ export default function RestaurantsManagement() {
       if (data.success) {
         setSendingCredentials(prev => ({ ...prev, [restaurantId]: 'sent' }));
         setTimeout(() => setSendingCredentials(prev => ({ ...prev, [restaurantId]: 'idle' })), 3000);
-        toast.success('Login credentials sent successfully via WhatsApp!');
+        toast.success(data.message);
       } else {
         setSendingCredentials(prev => ({ ...prev, [restaurantId]: 'idle' }));
         toast.error(data.message || 'Failed to send credentials via WhatsApp');
@@ -319,28 +321,46 @@ export default function RestaurantsManagement() {
   // ── Handlers for Registration Requests ──
   const getRequestId = (request) => request?.id || request?._id;
 
-  const handleApproveRegistration = async (request) => {
-    const id = getRequestId(request);
+  const openApproveModal = (request) => {
+    const suggested = (request?.slug || request?.domain || request?.name || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, '-')
+      .replace(/(^-|-$)+/g, '');
+    setApproveSubdomain(suggested);
+    setShowApproveModal(true);
+  };
+
+  const handleApproveRegistration = async (e) => {
+    e.preventDefault();
+    if (!selectedReq) return;
+    const id = getRequestId(selectedReq);
     if (!id) return;
-    const ok = await showConfirm({
-      title: 'Approve Registration',
-      message: `Approve "${request.name}"? The restaurant and its owner account will be activated.`,
-      confirmText: 'Approve',
-      type: 'info'
-    });
-    if (!ok) return;
+
+    const cleanSubdomain = approveSubdomain
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '')
+      .replace(/(^-|-$)+/g, '');
+
+    if (!cleanSubdomain) {
+      toast.error('Please enter a valid subdomain');
+      return;
+    }
 
     setRequestActionLoading(id);
     try {
       const res = await authFetch(`${import.meta.env.VITE_API_URL}/admin/requests/${id}/approve`, {
-        method: 'POST'
+        method: 'POST',
+        body: JSON.stringify({ subdomain: cleanSubdomain })
       });
       const data = await res.json();
       if (res.ok && data.success) {
         setRequests(prev => prev.filter(r => getRequestId(r) !== id));
+        setShowApproveModal(false);
+        setApproveSubdomain('');
         setSelectedReq(null);
         fetchData();
-        toast.success(`"${request.name}" approved and activated!`);
+        if (data.setupLinkDelivered) toast.success(data.message);
+        else toast.error(data.message);
       } else {
         toast.error(data.message || 'Failed to approve request');
       }
@@ -823,7 +843,7 @@ export default function RestaurantsManagement() {
                             <button
                               onClick={() => handleSendCredentials(res._id)}
                               disabled={credStatus === 'sending'}
-                              title="Send login credentials via WhatsApp"
+                              title="Send password setup link"
                               className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all ${
                                 credStatus === 'sent' ? 'bg-emerald-100 text-emerald-800' :
                                 credStatus === 'sending' ? 'bg-blue-50 text-blue-400 cursor-wait' :
@@ -920,7 +940,7 @@ export default function RestaurantsManagement() {
                               request.selectedPlan === 'PRO' || request.selectedPlan === 'CUSTOM' ? 'bg-purple-100 text-purple-800' :
                               'bg-amber-100 text-amber-800'
                             }`}>
-                              {request.selectedPlan || 'STARTER'}
+                              {request.selectedPlan || 'STARTER'} {request.billingCycle}
                             </span>
                           </div>
                         </div>
@@ -985,14 +1005,14 @@ export default function RestaurantsManagement() {
                         selectedReq.selectedPlan === 'PRO' || selectedReq.selectedPlan === 'CUSTOM' ? 'bg-purple-50 text-purple-800 border-purple-200' :
                         'bg-amber-50 text-amber-800 border-amber-200'
                       }`}>
-                        <CreditCard size={14} /> {selectedReq.selectedPlan || 'STARTER'}
+                        <CreditCard size={14} /> {selectedReq.selectedPlan || 'STARTER'} {selectedReq.billingCycle}
                       </span>
                     </div>
                   </div>
 
                   <div className="p-4 border-t border-gray-100 flex flex-col sm:flex-row gap-3 bg-gray-50/50">
                     <button
-                      onClick={() => handleApproveRegistration(selectedReq)}
+                      onClick={() => openApproveModal(selectedReq)}
                       disabled={requestActionLoading === getRequestId(selectedReq)}
                       className="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-xs transition-colors flex justify-center items-center gap-2 cursor-pointer"
                     >
@@ -1796,6 +1816,69 @@ export default function RestaurantsManagement() {
                 >
                   {isSavingBilling && <Loader size={14} className="animate-spin" />}
                   <span>Save Billing Details</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────── */}
+      {/* MODAL: Approve Registration & Assign Subdomain                */}
+      {/* ───────────────────────────────────────────────────────────── */}
+      {showApproveModal && selectedReq && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto animate-in fade-in duration-200">
+          <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden my-auto max-h-[92vh] overflow-y-auto">
+            <div className="p-5 border-b border-gray-100 flex justify-between items-center">
+              <h3 className="text-lg font-bold text-gray-900">Approve & Assign Subdomain</h3>
+              <button
+                onClick={() => { setShowApproveModal(false); setApproveSubdomain(''); }}
+                className="text-gray-400 hover:text-gray-600 transition-colors cursor-pointer"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleApproveRegistration} className="p-5">
+              <p className="text-sm text-gray-600 mb-4">
+                Confirm or customize the subdomain for <span className="font-bold text-gray-900">{selectedReq.name}</span> before activating their account.
+              </p>
+
+              <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1.5">
+                Restaurant Subdomain <span className="text-rose-500">*</span>
+              </label>
+              <div className="flex items-center border border-gray-300 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-emerald-500 focus-within:border-emerald-500 mb-2">
+                <input
+                  type="text"
+                  required
+                  value={approveSubdomain}
+                  onChange={(e) => setApproveSubdomain(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                  placeholder="e.g. spicegarden"
+                  className="flex-1 min-w-0 px-3.5 py-2.5 text-sm font-semibold text-gray-900 outline-none"
+                />
+                <span className="px-3 py-2.5 bg-gray-100 text-gray-600 text-xs font-bold border-l border-gray-300 shrink-0">
+                  .dynease.in
+                </span>
+              </div>
+              <p className="text-xs text-gray-500 mb-5">
+                Live URL: <span className="font-semibold text-emerald-700">https://{approveSubdomain || 'subdomain'}.dynease.in</span>
+              </p>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={() => { setShowApproveModal(false); setApproveSubdomain(''); }}
+                  className="flex-1 py-2.5 text-xs font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={requestActionLoading === getRequestId(selectedReq)}
+                  className="flex-1 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 rounded-xl transition-colors flex justify-center items-center gap-1.5 cursor-pointer"
+                >
+                  {requestActionLoading === getRequestId(selectedReq)
+                    ? <><Loader size={14} className="animate-spin" /> Approving...</>
+                    : 'Confirm & Approve'}
                 </button>
               </div>
             </form>

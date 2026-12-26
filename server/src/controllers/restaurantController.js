@@ -420,8 +420,9 @@ exports.createMenuItem = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Please provide at least one portion size and valid price.' });
     }
 
-    // Enforce subscription plan menu item limit for the number of separate items being created
-    await SubscriptionService.checkResourceLimit(null, req.tenantRegistry || { restaurantId }, 'menuItems', parsedQuantities.length);
+    // Enforce subscription plan menu item limit for the authenticated restaurant
+    const effectiveRegistry = req.tenantRegistry?.id === restaurantId ? req.tenantRegistry : { restaurantId };
+    await SubscriptionService.checkResourceLimit(null, effectiveRegistry, 'menuItems', parsedQuantities.length);
 
     // Resolve category and enforce tenant isolation
     let catId = categoryId;
@@ -657,7 +658,8 @@ exports.updateMenuItem = async (req, res) => {
 
         // If extra quantities were provided in edit, create them as separate items
         if (parsedQuantities.length > 1) {
-          await SubscriptionService.checkResourceLimit(null, req.tenantRegistry || { restaurantId }, 'menuItems', parsedQuantities.length - 1);
+          const effectiveRegistry = req.tenantRegistry?.id === restaurantId ? req.tenantRegistry : { restaurantId };
+          await SubscriptionService.checkResourceLimit(null, effectiveRegistry, 'menuItems', parsedQuantities.length - 1);
           for (let i = 1; i < parsedQuantities.length; i++) {
             const extraQ = parsedQuantities[i];
             const extraName = formatItemNameWithSize(targetBaseName, extraQ.size);

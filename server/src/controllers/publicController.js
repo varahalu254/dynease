@@ -312,7 +312,16 @@ exports.startTableSession = async (req, res, next) => {
         });
       }
       const radius = restaurant.geofence_radius_meters || 50;
-      const prox = verifyProximity(latitude, longitude, restaurant.latitude, restaurant.longitude, radius);
+      let prox;
+      try {
+        prox = verifyProximity(latitude, longitude, restaurant.latitude, restaurant.longitude, radius);
+      } catch {
+        return res.status(400).json({
+          success: false,
+          code: 'INVALID_COORDINATES',
+          message: 'Invalid geographic coordinates provided.'
+        });
+      }
       if (!prox.isWithin) {
         return res.status(403).json({
           success: false,
